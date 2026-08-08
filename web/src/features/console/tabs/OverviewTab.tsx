@@ -49,6 +49,11 @@ function timeOf(iso: string): string {
     : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+// needs_attention.ts is epoch seconds (float), not an ISO string.
+function timeOfSeconds(ts: number): string {
+  return timeOf(new Date(ts * 1000).toISOString());
+}
+
 export default function OverviewTab({ tenantId, onNavigate }: Props) {
   const { data, isLoading, isError } = useOverview(tenantId);
   const reduced = useReducedMotion();
@@ -195,7 +200,8 @@ function TodaySection({
             {today.next_booking && (
               <span className="text-[color:var(--color-g-ink-2)]">
                 {" "}
-                · next: {timeOf(today.next_booking.time)}, party of {today.next_booking.party}
+                · next: {timeOf(today.next_booking.time)}
+                {today.next_booking.party ? `, party of ${today.next_booking.party}` : ""}
               </span>
             )}
           </p>
@@ -217,7 +223,9 @@ function BookingRow({ b }: { b: OverviewTodayBooking }) {
         {timeOf(b.time)}
       </span>
       <span className="flex-1 min-w-0 truncate text-[color:var(--color-g-ink)]">{b.user}</span>
-      <span className="text-[color:var(--color-g-ink-2)] tabular-nums">·{b.party}</span>
+      {b.party ? (
+        <span className="text-[color:var(--color-g-ink-2)] tabular-nums">·{b.party}</span>
+      ) : null}
       <BookingStatusBadge status={b.status} />
     </li>
   );
@@ -363,7 +371,7 @@ function AttentionRow({ it }: { it: OverviewAttentionItem }) {
       <div className="min-w-0">
         <div className="text-[color:var(--color-g-ink)]">{it.detail}</div>
         <div className="text-[12px] text-[color:var(--color-g-ink-2)] mt-0.5">
-          {timeOf(it.ts)} · {it.kind.replace(/_/g, " ")}
+          {timeOfSeconds(it.ts)} · {it.kind.replace(/_/g, " ")}
         </div>
       </div>
     </li>
