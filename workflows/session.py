@@ -53,8 +53,12 @@ _AGENT_LABELS = {
 }
 
 
-def _booking_agent(installed: list[str]) -> str | None:
-    """First installed+enabled booking-capable agent, or None."""
+def _booking_agent(installed: list[str], preferred: str | None = None) -> str | None:
+    """The booking-capable agent to use. Honors the customer's `preferred`
+    selection (the envelope's agent) when it's an installed booking agent;
+    otherwise falls back to most-specialized-first priority."""
+    if preferred in _BOOKING_AGENTS and preferred in installed:
+        return preferred
     for slug in _BOOKING_AGENTS:
         if slug in installed:
             return slug
@@ -122,6 +126,9 @@ class ConversationWorkflow:
         # the first fetch; {} means "fetched, no claimed business" (discovery).
         self._tenant_business: dict[str, Any] | None = None
         self._tenant_business_fetched: bool = False
+        # The agent slug the customer selected in the UI (from the message
+        # envelope). Drives dispatch when a tenant has multiple booking agents.
+        self._selected_agent: str | None = None
 
     # ─────────────────────────────────────────────────── signals & queries
 
@@ -194,7 +201,9 @@ class ConversationWorkflow:
         # Strip the frontend's "[biz:<place_id> agent:<slug>]" storefront
         # envelope so the classifier never mistakes the place_id for a
         # business_query, then the trailing "[@lat,lng]" geolocation marker.
-        text = _strip_envelope(text)
+        text, selected_agent = _strip_envelope(text)
+        if selected_agent:
+            self._selected_agent = selected_agent
         text, user_location = _extract_geolocation(text)
 
         # Expand ordinal references to concrete candidate names so the LLM
@@ -245,7 +254,7 @@ class ConversationWorkflow:
         # synthesizer lands (each LLM call is ~2-3s). Each user-triggered
         # intent is gated on the tenant having the matching agent enabled.
         if kind in ("book", "query"):
-            if self._agent_missing(_booking_agent(self._installed)):
+            if self._agent_missing(_booking_agent(self._installed, self._selected_agent)):
                 self._reply_not_enabled("booking", trace)
                 return
             # On a storefront skip the "Looking up …" status — the business is
@@ -562,7 +571,7 @@ class ConversationWorkflow:
         configured booking agent, or None so the caller falls back to the
         check_availability LLM skill (back-compat with unconfigured tenants)."""
         assert self._input is not None
-        slug = _booking_agent(self._installed)
+        slug = _booking_agent(self._installed, self._selected_agent)
         if slug is None:
             return None
         result = await workflow.execute_activity(
@@ -605,7 +614,7 @@ class ConversationWorkflow:
         tenant's installed booking agent (restaurant/salon/clinic variants);
         everything else uses the generic synthesizer."""
         if kind in ("book", "query", "confirm", "cancel"):
-            booking = _booking_agent(self._installed)
+            booking = _booking_agent(self._installed, self._selected_agent)
             if booking is not None:
                 return booking
         return "synthesize_response"
@@ -677,15 +686,23 @@ _GEO_RE = __import__("re").compile(
 )
 
 # Frontend storefront envelope: "[biz:<place_id> agent:<slug>] <user text>".
-_ENVELOPE_RE = __import__("re").compile(r"^\s*\[biz:[^\]]*\]\s*")
+_ENVELOPE_RE = __import__("re").compile(
+    r"^\s*\[biz:(?P<biz>[^\]]*?)\s+agent:(?P<agent>[^\]]+)\]\s*"
+)
 
 
-def _strip_envelope(text: str) -> str:
-    """Drop a leading "[biz:<place_id> agent:<slug>]" storefront envelope so
-    the place_id never leaks into the classifier as a business_query."""
+def _strip_envelope(text: str) -> tuple[str, str | None]:
+    """Split a leading "[biz:<place_id> agent:<slug>]" storefront envelope off
+    the text. Returns (clean_text, selected_agent_slug|None). Stripping keeps
+    the place_id out of the classifier; the agent slug drives which installed
+    agent the customer picked so dispatch honors it."""
     if not text:
-        return text
-    return _ENVELOPE_RE.sub("", text, count=1)
+        return text, None
+    m = _ENVELOPE_RE.match(text)
+    if not m:
+        return text, None
+    agent = (m.group("agent") or "").strip() or None
+    return text[m.end():], agent
 
 
 def _business_as_best(business: dict[str, Any]) -> dict[str, Any] | None:
