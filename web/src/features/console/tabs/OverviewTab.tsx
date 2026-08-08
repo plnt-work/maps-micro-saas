@@ -1,26 +1,32 @@
 /**
- * Overview — tenant health at a glance.
+ * Merchant Home — the task-first landing for a tenant operator.
  *
- *   ┌──────────────────────────────────────────────────────────┐
- *   │ Conversations  Bookings  Active users  Avg messages      │  KPI strip
- *   ├──────────────────────────┬───────────────────────────────┤
- *   │ Bookings by status       │ Recent activity               │
- *   │ (mini bar)               │ (last 8 sessions)             │
- *   └──────────────────────────┴───────────────────────────────┘
+ * NOT a KPI-card grid and NOT a two-panel split. Flowing, scannable
+ * sections stacked vertically, each answering an operator question:
+ *
+ *   Today          → what's on the books right now (lead line + list)
+ *   Your agents    → which micro-agents are working, how busy
+ *   Needs attention→ what's broken and wants a human
+ *
+ * All numbers come from the live GET /overview payload. There is NO mock
+ * fallback in live mode — a fresh tenant renders designed empty states
+ * ("share your chat link"), never seeded demo businesses.
  */
-import { ArrowRight } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { ArrowRight, Bot, CalendarClock, CircleAlert, CircleCheck } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
 
-import { KPITile } from "@/components/ui/KPITile";
-import { DataTable } from "@/components/ui/DataTable";
-import { Badge } from "@/components/ui/Badge";
 import { useOverview } from "@/lib/queries/admin";
-import { SessionStatusBadge } from "../badges";
+import { BookingStatusBadge } from "../badges";
 import PageHeader from "../PageHeader";
-import { businessNameOf, relativeFromSeconds } from "@/lib/format";
+import { fadeRise, fadeOnly, transitionFor } from "@/components/ui/motion";
+import { cn } from "@/lib/cn";
 
-import type { ColumnDef } from "@tanstack/react-table";
-import type { SessionRow } from "@/lib/api/admin-v2";
+import type {
+  OverviewAgent,
+  OverviewAttentionItem,
+  OverviewResponse,
+  OverviewTodayBooking,
+} from "@/lib/api/admin-v2";
 import type { ConsoleTab } from "../ConsoleShell";
 
 interface Props {
@@ -28,167 +34,338 @@ interface Props {
   onNavigate: (t: ConsoleTab) => void;
 }
 
-const RECENT_COLS: ColumnDef<SessionRow>[] = [
-  {
-    accessorKey: "session_id",
-    header: "Session",
-    cell: (info) => <span className="font-mono text-[12px] text-coal-100">{String(info.getValue())}</span>,
-    size: 140,
-  },
-  {
-    accessorKey: "user_id",
-    header: "User",
-    cell: (info) => <span className="text-coal-50">{String(info.getValue())}</span>,
-    size: 140,
-  },
-  {
-    accessorKey: "business_id",
-    header: "Business",
-    cell: (info) => <span className="text-coal-100">{businessNameOf(info.getValue() as string | null)}</span>,
-  },
-  {
-    accessorKey: "message_count",
-    header: "Msgs",
-    cell: (info) => <span className="font-mono text-coal-50">{Number(info.getValue())}</span>,
-    size: 70,
-  },
-  {
-    accessorKey: "last_message_at",
-    header: "Last activity",
-    cell: (info) => <span className="text-coal-200">{relativeFromSeconds(Number(info.getValue()))}</span>,
-    size: 160,
-  },
-  {
-    accessorKey: "status",
-    header: "Status",
-    cell: (info) => <SessionStatusBadge status={info.getValue() as SessionRow["status"]} />,
-    size: 90,
-  },
-];
+/** The consumer chat link a merchant shares with guests. Tenants live at
+ *  <slug>.chat.plnt.work (plnt.chat wasn't purchased — see the domain
+ *  commit). We use the tenant id as the slug; when the backend returns an
+ *  explicit slug it can flow in here. */
+function chatLinkFor(tenantId: string): string {
+  return `${tenantId}.chat.plnt.work`;
+}
+
+function timeOf(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? "—"
+    : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
 
 export default function OverviewTab({ tenantId, onNavigate }: Props) {
-  const { data, isLoading } = useOverview(tenantId);
-  const navigate = useNavigate();
+  const { data, isLoading, isError } = useOverview(tenantId);
+  const reduced = useReducedMotion();
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-[860px]">
       <PageHeader
-        title="Overview"
-        description={`Live activity for ${tenantId}. Refreshes every 10s.`}
+        title="Home"
+        description="Everything happening on your storefront, at a glance."
       />
 
-      <section className="grid grid-cols-4 gap-3">
-        <KPITile
-          label="Conversations · 24h"
-          value={data?.conversations_24h ?? 0}
-          hint="open + idle + closed today"
-          loading={isLoading}
-          onClick={() => onNavigate("conversations")}
-        />
-        <KPITile
-          label="Bookings · 24h"
-          value={data?.bookings_24h ?? 0}
-          hint="all statuses"
-          loading={isLoading}
-          onClick={() => onNavigate("reservations")}
-        />
-        <KPITile
-          label="Active users · 24h"
-          value={data?.active_users_24h ?? 0}
-          hint="distinct user_ids"
-          loading={isLoading}
-          onClick={() => onNavigate("users")}
-        />
-        <KPITile
-          label="Avg msgs / session"
-          value={data?.avg_messages ?? 0}
-          hint="across active sessions"
-          loading={isLoading}
-        />
-      </section>
+      <motion.div
+        variants={reduced ? fadeOnly : fadeRise}
+        initial="hidden"
+        animate="show"
+        transition={transitionFor(reduced)}
+        className="space-y-10"
+      >
+        {/* Slim inline totals — a summary line, not four big boxes. */}
+        <TotalsLine data={data} loading={isLoading} />
 
-      <section className="grid grid-cols-[1fr_1.5fr] gap-3">
-        <div className="rounded-xl border border-[color:var(--color-g-line)] bg-white shadow-[var(--shadow-g-1)] p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">Bookings by status</h3>
-            <button
-              type="button"
-              onClick={() => onNavigate("reservations")}
-              className="text-[13px] text-[color:var(--color-g-blue)] hover:underline inline-flex items-center gap-0.5 font-medium"
-            >
-              View all <ArrowRight className="size-3" />
-            </button>
-          </div>
-          <BookingsBar data={data?.bookings_by_status} loading={isLoading} />
-        </div>
+        <TodaySection
+          data={data}
+          loading={isLoading}
+          error={isError}
+          tenantId={tenantId}
+          onNavigate={onNavigate}
+        />
 
-        <div className="rounded-xl border border-[color:var(--color-g-line)] bg-white shadow-[var(--shadow-g-1)] p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">Recent activity</h3>
-            <button
-              type="button"
-              onClick={() => onNavigate("conversations")}
-              className="text-[13px] text-[color:var(--color-g-blue)] hover:underline inline-flex items-center gap-0.5 font-medium"
-            >
-              View all <ArrowRight className="size-3" />
-            </button>
-          </div>
-          <DataTable
-            data={data?.recent_sessions ?? []}
-            columns={RECENT_COLS}
-            loading={isLoading}
-            loadingRows={4}
-            getRowId={(r) => r.session_id}
-            onRowClick={(r) => {
-              navigate(`?tab=conversations&session=${encodeURIComponent(r.session_id)}`, { replace: true });
-              onNavigate("conversations");
-            }}
-          />
-        </div>
-      </section>
+        <AgentsSection data={data} loading={isLoading} onNavigate={onNavigate} />
+
+        <AttentionSection data={data} loading={isLoading} />
+      </motion.div>
     </div>
   );
 }
 
-function BookingsBar({
+/* ─── slim totals line ──────────────────────────────────────────── */
+
+function TotalsLine({
   data,
   loading,
 }: {
-  data?: Record<string, number>;
-  loading?: boolean;
+  data?: OverviewResponse;
+  loading: boolean;
 }) {
-  if (loading || !data) {
-    return <div className="h-24 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />;
+  if (loading) {
+    return <div className="h-4 w-72 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />;
   }
-  const STATUSES: Array<{ key: string; tone: "ok" | "warn" | "danger" | "neutral"; label: string }> = [
-    { key: "confirmed", tone: "ok", label: "Confirmed" },
-    { key: "pending", tone: "warn", label: "Pending" },
-    { key: "failed", tone: "danger", label: "Failed" },
-    { key: "cancelled", tone: "neutral", label: "Cancelled" },
-  ];
-  const max = Math.max(1, ...STATUSES.map((s) => data[s.key] ?? 0));
+  const t = data?.totals;
+  if (!t) return null;
   return (
-    <ul className="space-y-2">
-      {STATUSES.map((s) => {
-        const v = data[s.key] ?? 0;
-        const pct = (v / max) * 100;
-        const barColor =
-          s.tone === "ok" ? "bg-[color:var(--color-g-green)]"
-          : s.tone === "warn" ? "bg-[color:var(--color-g-amber)]"
-          : s.tone === "danger" ? "bg-[color:var(--color-g-red)]"
-          : "bg-[color:var(--color-g-ink-3)]";
-        return (
-          <li key={s.key} className="flex items-center gap-3">
-            <div className="w-24 text-[12px] text-[color:var(--color-g-ink-2)]">{s.label}</div>
-            <div className="flex-1 h-2 rounded-full bg-[color:var(--color-g-canvas-2)] overflow-hidden">
-              <div className={`${barColor} h-full`} style={{ width: `${pct}%` }} />
-            </div>
-            <div className="w-10 text-right">
-              <Badge tone={s.tone} size="sm">{v}</Badge>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <p className="text-[13px] text-[color:var(--color-g-ink-2)] -mt-4">
+      Last 7 days ·{" "}
+      <Num n={t.conversations_7d} unit="conversation" />,{" "}
+      <Num n={t.bookings_7d} unit="booking" />,{" "}
+      <Num n={t.users_7d} unit="guest" />.
+    </p>
+  );
+}
+
+function Num({ n, unit }: { n: number; unit: string }) {
+  return (
+    <span>
+      <span className="font-medium text-[color:var(--color-g-ink)]">{n}</span>{" "}
+      {n === 1 ? unit : `${unit}s`}
+    </span>
+  );
+}
+
+/* ─── section scaffold ──────────────────────────────────────────── */
+
+function SectionHead({
+  title,
+  action,
+}: {
+  title: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-baseline justify-between mb-3">
+      <h2 className="text-[15px] font-medium text-[color:var(--color-g-ink)]">{title}</h2>
+      {action}
+    </div>
+  );
+}
+
+function ViewAll({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="text-[13px] text-[color:var(--color-g-blue)] hover:underline inline-flex items-center gap-0.5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40 rounded"
+    >
+      {label} <ArrowRight className="size-3" />
+    </button>
+  );
+}
+
+/* ─── Today ─────────────────────────────────────────────────────── */
+
+function TodaySection({
+  data,
+  loading,
+  error,
+  tenantId,
+  onNavigate,
+}: {
+  data?: OverviewResponse;
+  loading: boolean;
+  error: boolean;
+  tenantId: string;
+  onNavigate: (t: ConsoleTab) => void;
+}) {
+  const today = data?.today;
+  const hasBookings = !!today && today.bookings.length > 0;
+
+  return (
+    <section>
+      <SectionHead
+        title="Today"
+        action={
+          hasBookings ? (
+            <ViewAll label="All reservations" onClick={() => onNavigate("reservations")} />
+          ) : undefined
+        }
+      />
+
+      {loading ? (
+        <div className="space-y-2">
+          <div className="h-4 w-64 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+          <div className="h-9 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+          <div className="h-9 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+        </div>
+      ) : error || !today || !hasBookings ? (
+        // A missing /overview endpoint (404) reads as "nothing yet", never
+        // a crash and never seeded demo bookings.
+        <ShareLinkEmpty tenantId={tenantId} />
+      ) : (
+        <>
+          <p className="text-[14px] text-[color:var(--color-g-ink)] mb-3">
+            <span className="font-medium">{today.bookings_count}</span>{" "}
+            {today.bookings_count === 1 ? "booking" : "bookings"}
+            {today.next_booking && (
+              <span className="text-[color:var(--color-g-ink-2)]">
+                {" "}
+                · next: {timeOf(today.next_booking.time)}, party of {today.next_booking.party}
+              </span>
+            )}
+          </p>
+          <ul className="divide-y divide-[color:var(--color-g-line-2)] rounded-xl border border-[color:var(--color-g-line)] bg-white overflow-hidden shadow-[var(--shadow-g-1)]">
+            {today.bookings.map((b, i) => (
+              <BookingRow key={`${b.time}-${b.user}-${i}`} b={b} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function BookingRow({ b }: { b: OverviewTodayBooking }) {
+  return (
+    <li className="flex items-center gap-4 px-4 h-12 text-[13.5px]">
+      <span className="w-16 tabular-nums font-medium text-[color:var(--color-g-ink)]">
+        {timeOf(b.time)}
+      </span>
+      <span className="flex-1 min-w-0 truncate text-[color:var(--color-g-ink)]">{b.user}</span>
+      <span className="text-[color:var(--color-g-ink-2)] tabular-nums">·{b.party}</span>
+      <BookingStatusBadge status={b.status} />
+    </li>
+  );
+}
+
+function ShareLinkEmpty({ tenantId }: { tenantId: string }) {
+  return (
+    <div className="rounded-xl border border-dashed border-[color:var(--color-g-line)] bg-white px-5 py-8 flex flex-col items-center text-center gap-2">
+      <span className="size-10 rounded-full bg-[color:var(--color-g-blue-tint)] text-[color:var(--color-g-blue)] grid place-items-center">
+        <CalendarClock className="size-5" />
+      </span>
+      <p className="text-[14px] font-medium text-[color:var(--color-g-ink)]">No bookings today</p>
+      <p className="text-[13px] text-[color:var(--color-g-ink-2)]">
+        Share your chat link so guests can book:
+      </p>
+      <code className="mt-1 text-[13px] font-mono px-2.5 py-1 rounded-md bg-[color:var(--color-g-canvas-2)] text-[color:var(--color-g-ink)] border border-[color:var(--color-g-line)]">
+        {chatLinkFor(tenantId)}
+      </code>
+    </div>
+  );
+}
+
+/* ─── Your agents ───────────────────────────────────────────────── */
+
+function AgentsSection({
+  data,
+  loading,
+  onNavigate,
+}: {
+  data?: OverviewResponse;
+  loading: boolean;
+  onNavigate: (t: ConsoleTab) => void;
+}) {
+  const agents = data?.agents ?? [];
+  const hasAgents = agents.length > 0;
+
+  return (
+    <section>
+      <SectionHead
+        title="Your agents"
+        action={hasAgents ? <ViewAll label="Manage" onClick={() => onNavigate("agents")} /> : undefined}
+      />
+
+      {loading ? (
+        <div className="space-y-2">
+          <div className="h-9 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+          <div className="h-9 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+        </div>
+      ) : !hasAgents ? (
+        <div className="rounded-xl border border-dashed border-[color:var(--color-g-line)] bg-white px-5 py-8 flex flex-col items-center text-center gap-2">
+          <span className="size-10 rounded-full bg-[color:var(--color-g-blue-tint)] text-[color:var(--color-g-blue)] grid place-items-center">
+            <Bot className="size-5" />
+          </span>
+          <p className="text-[14px] font-medium text-[color:var(--color-g-ink)]">No agents installed</p>
+          <p className="text-[13px] text-[color:var(--color-g-ink-2)] max-w-[340px]">
+            Install a micro-agent — Table Booking, Enquiries — and it starts answering guests on your chat link.
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate("agents")}
+            className="mt-1 h-9 px-4 rounded-lg bg-[color:var(--color-g-blue)] text-white text-[13px] font-medium shadow-[var(--shadow-g-1)] hover:bg-[color:var(--color-g-blue-700)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40"
+          >
+            Browse marketplace
+          </button>
+        </div>
+      ) : (
+        <ul className="rounded-xl border border-[color:var(--color-g-line)] bg-white overflow-hidden divide-y divide-[color:var(--color-g-line-2)] shadow-[var(--shadow-g-1)]">
+          {agents.map((a) => (
+            <AgentRow key={a.slug} a={a} onOpen={() => onNavigate("agents")} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AgentRow({ a, onOpen }: { a: OverviewAgent; onOpen: () => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="w-full flex items-center gap-3 px-4 h-12 text-left text-[13.5px] hover:bg-[color:var(--color-g-canvas)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[color:var(--color-g-blue)]/40"
+      >
+        <span
+          className={cn(
+            "size-2 rounded-full shrink-0",
+            a.enabled ? "bg-[color:var(--color-g-green)]" : "bg-[color:var(--color-g-ink-3)]",
+          )}
+          title={a.enabled ? "Enabled" : "Disabled"}
+        />
+        <span className="flex-1 min-w-0 truncate font-medium text-[color:var(--color-g-ink)]">
+          {a.display_name}
+        </span>
+        {!a.enabled && (
+          <span className="text-[12px] text-[color:var(--color-g-ink-2)]">disabled</span>
+        )}
+        <span className="text-[13px] text-[color:var(--color-g-ink-2)] tabular-nums">
+          {a.chats_7d} {a.chats_7d === 1 ? "chat" : "chats"} this week
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/* ─── Needs attention ───────────────────────────────────────────── */
+
+function AttentionSection({
+  data,
+  loading,
+}: {
+  data?: OverviewResponse;
+  loading: boolean;
+}) {
+  const items = data?.needs_attention ?? [];
+
+  return (
+    <section>
+      <SectionHead title="Needs attention" />
+
+      {loading ? (
+        <div className="h-12 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+      ) : items.length === 0 ? (
+        <div className="flex items-center gap-2.5 rounded-xl border border-[color:var(--color-g-line)] bg-white px-4 h-12 text-[13.5px] text-[color:var(--color-g-ink-2)]">
+          <CircleCheck className="size-4 text-[color:var(--color-g-green)]" />
+          All clear — nothing needs you right now.
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((it, i) => (
+            <AttentionRow key={`${it.kind}-${it.ts}-${i}`} it={it} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AttentionRow({ it }: { it: OverviewAttentionItem }) {
+  return (
+    <li className="flex items-start gap-2.5 rounded-xl border border-[color:var(--color-g-red)]/25 bg-[color:var(--color-g-red-bg)] px-4 py-3 text-[13.5px]">
+      <CircleAlert className="size-4 mt-0.5 shrink-0 text-[color:var(--color-g-red)]" />
+      <div className="min-w-0">
+        <div className="text-[color:var(--color-g-ink)]">{it.detail}</div>
+        <div className="text-[12px] text-[color:var(--color-g-ink-2)] mt-0.5">
+          {timeOf(it.ts)} · {it.kind.replace(/_/g, " ")}
+        </div>
+      </div>
+    </li>
   );
 }

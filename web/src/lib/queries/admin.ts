@@ -20,7 +20,7 @@ import {
 
 import * as live from "../api/admin-v2";
 import * as mock from "../api/admin-mocks";
-import { mockOverviewKpis, type OverviewKpis } from "../api/admin-mocks";
+import type { OverviewResponse } from "../api/admin-v2";
 
 // Live by default now that the MA-P6 admin v2 endpoints are shipped.
 // Set VITE_ADMIN_LIVE=0 to fall back to the in-memory mocks (useful for
@@ -44,9 +44,10 @@ const src = LIVE_MODE
       uninstall: live.uninstallAgent,
       notifications: live.listNotifications,
       markRead: live.markNotificationsRead,
-      // No live overview KPI endpoint yet — when the backend ships it,
-      // wire it here.
-      overview: mockOverviewKpis,
+      // Real Merchant Home payload — GET /overview. NEVER the mock in
+      // live mode; a fresh tenant degrades to a designed empty state, not
+      // seeded demo businesses.
+      overview: live.getOverview,
     }
   : {
       bookings: mock.mockListBookings,
@@ -61,7 +62,7 @@ const src = LIVE_MODE
       uninstall: mock.mockUninstallAgent,
       notifications: mock.mockListNotifications,
       markRead: mock.mockMarkNotificationsRead,
-      overview: mockOverviewKpis,
+      overview: mock.mockOverview,
     };
 
 const STALE = {
@@ -78,12 +79,15 @@ const POLL = {
 /* ─── Overview ──────────────────────────────────────────────────── */
 
 export function useOverview(tenantId: string | null) {
-  return useQuery<OverviewKpis>({
+  return useQuery<OverviewResponse>({
     queryKey: ["overview", tenantId],
     queryFn: () => src.overview(tenantId!),
     enabled: !!tenantId,
     staleTime: STALE.fast,
     refetchInterval: POLL.fast,
+    // A missing /overview endpoint (404) or a fresh tenant must degrade to
+    // the empty state, not spin forever. Don't hammer a 404 on a schedule.
+    retry: false,
   });
 }
 
