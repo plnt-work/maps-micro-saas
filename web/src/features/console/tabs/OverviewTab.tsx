@@ -108,7 +108,7 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
       </section>
 
       <section className="grid grid-cols-[1fr_1.5fr] gap-3">
-        <div className="rounded-lg border border-coal-500 bg-coal-600/60 p-4">
+        <div className="rounded-xl border border-white/5 bg-[color:var(--color-elev-2)] shadow-[var(--shadow-coal-sm)] p-4">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[13px] font-semibold text-coal-50">Bookings by status</h3>
             <button
@@ -122,7 +122,7 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
           <BookingsBar data={data?.bookings_by_status} loading={isLoading} />
         </div>
 
-        <div className="rounded-lg border border-coal-500 bg-coal-600/60 p-4">
+        <div className="rounded-xl border border-white/5 bg-[color:var(--color-elev-2)] shadow-[var(--shadow-coal-sm)] p-4">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-[13px] font-semibold text-coal-50">Recent activity</h3>
             <button

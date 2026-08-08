@@ -11,7 +11,7 @@
  * "from where they can enable agents they want to put" — that's this tab.
  */
 import { useMemo, useState } from "react";
-import { Bot, Check, Loader2, Plus, Power, Trash2 } from "lucide-react";
+import { AlertCircle, Bot, Check, Clock, Loader2, Plus, Power, Trash2 } from "lucide-react";
 
 import { DataTable } from "@/components/ui/DataTable";
 import { Badge } from "@/components/ui/Badge";
@@ -20,6 +20,10 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import {
   Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader,
 } from "@/components/ui/Drawer";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/Dialog";
+import { Field, FieldHint, FieldInput, FieldLabel } from "@/components/ui/Field";
 
 import {
   useInstallAgent,
@@ -51,6 +55,41 @@ export default function AgentsTab({ tenantId }: Props) {
   const uninstall = useUninstallAgent(tenantId);
 
   const [drawerSlug, setDrawerSlug] = useState<string | null>(null);
+  // Per-card error text keyed by slug — a failed install shows inline, never
+  // a silent no-op. Cleared when a retry starts.
+  const [installErrors, setInstallErrors] = useState<Record<string, string>>({});
+  // The agent whose config step is open (null = no dialog).
+  const [configAgent, setConfigAgent] = useState<MarketplaceAgent | null>(null);
+
+  /** Does this agent have config worth a one-step form on install? */
+  function hasConfigForm(m: MarketplaceAgent): boolean {
+    return editableConfigKeys(m.default_config).length > 0;
+  }
+
+  function runInstall(slug: string, config?: Record<string, unknown>) {
+    setInstallErrors((e) => {
+      const { [slug]: _drop, ...rest } = e;
+      return rest;
+    });
+    install.mutate(
+      { slug, config },
+      {
+        onError: (err) =>
+          setInstallErrors((e) => ({
+            ...e,
+            [slug]: err instanceof Error ? err.message : "Install failed",
+          })),
+        onSuccess: () => setConfigAgent(null),
+      },
+    );
+  }
+
+  /** Entry point from a card: config-first if the schema warrants it. */
+  function onInstallClick(m: MarketplaceAgent) {
+    if (m.available === false) return; // guarded; button is disabled anyway
+    if (hasConfigForm(m)) setConfigAgent(m);
+    else runInstall(m.slug);
+  }
 
   const installedBySlug: Map<string, InstalledAgent> = useMemo(
     () => new Map((installedQ.data?.agents ?? []).map((a) => [a.slug, a])),
@@ -196,8 +235,9 @@ export default function AgentsTab({ tenantId }: Props) {
                 key={m.slug}
                 m={m}
                 installed={installedBySlug.has(m.slug)}
-                installing={install.isPending && install.variables === m.slug}
-                onInstall={() => install.mutate(m.slug)}
+                installing={install.isPending && install.variables?.slug === m.slug}
+                error={installErrors[m.slug]}
+                onInstall={() => onInstallClick(m)}
               />
             ))}
           </ul>
@@ -277,7 +317,120 @@ export default function AgentsTab({ tenantId }: Props) {
           );
         })()}
       </Drawer>
+
+      <InstallConfigDialog
+        agent={configAgent}
+        pending={install.isPending}
+        error={configAgent ? installErrors[configAgent.slug] : undefined}
+        onCancel={() => setConfigAgent(null)}
+        onSubmit={(config) => configAgent && runInstall(configAgent.slug, config)}
+      />
     </div>
+  );
+}
+
+/* ─── config helpers ────────────────────────────────────────────────
+ * The marketplace catalog carries a `default_config`. We only surface the
+ * keys a merchant would sensibly set at install time (strings + booleans),
+ * and skip the machinery knobs (max_steps, confirm_before_mutation) which
+ * are policy, not preference. */
+const CONFIG_HIDDEN = new Set(["max_steps", "confirm_before_mutation"]);
+
+function editableConfigKeys(cfg: Record<string, unknown>): string[] {
+  return Object.entries(cfg)
+    .filter(([k, v]) => !CONFIG_HIDDEN.has(k) && (typeof v === "string" || typeof v === "boolean"))
+    .map(([k]) => k);
+}
+
+function labelFor(key: string): string {
+  return key.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function InstallConfigDialog({
+  agent,
+  pending,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  agent: MarketplaceAgent | null;
+  pending: boolean;
+  error?: string;
+  onCancel: () => void;
+  onSubmit: (config: Record<string, unknown>) => void;
+}) {
+  const keys = agent ? editableConfigKeys(agent.default_config) : [];
+  // Local editable copy, seeded from defaults each time a new agent opens.
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [seededFor, setSeededFor] = useState<string | null>(null);
+  if (agent && seededFor !== agent.slug) {
+    setSeededFor(agent.slug);
+    setValues(
+      Object.fromEntries(keys.map((k) => [k, agent.default_config[k]])),
+    );
+  }
+
+  return (
+    <Dialog open={!!agent} onOpenChange={(o) => !o && onCancel()}>
+      {agent && (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Install {agent.display_name}</DialogTitle>
+            <DialogDescription>
+              Set defaults for this agent. You can change these later in its settings.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4">
+            {keys.map((k) => {
+              const v = values[k];
+              if (typeof agent.default_config[k] === "boolean") {
+                return (
+                  <label key={k} className="flex items-center justify-between gap-3 text-sm text-ink-700">
+                    <span className="font-medium">{labelFor(k)}</span>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(v)}
+                      onChange={(e) => setValues((s) => ({ ...s, [k]: e.target.checked }))}
+                      className="size-4 accent-[color:var(--color-iri-violet)]"
+                    />
+                  </label>
+                );
+              }
+              return (
+                <Field key={k}>
+                  <FieldLabel htmlFor={`cfg-${k}`}>{labelFor(k)}</FieldLabel>
+                  <FieldInput
+                    id={`cfg-${k}`}
+                    value={String(v ?? "")}
+                    onChange={(e) => setValues((s) => ({ ...s, [k]: e.target.value }))}
+                  />
+                </Field>
+              );
+            })}
+            {keys.length === 0 && (
+              <FieldHint>No configuration needed — installs with sensible defaults.</FieldHint>
+            )}
+            {error && (
+              <p className="flex items-start gap-1.5 text-[12.5px] text-rust">
+                <AlertCircle className="size-4 shrink-0 mt-px" />
+                {error}
+              </p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={() => onSubmit(values)} disabled={pending}>
+              {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+              {pending ? "Installing…" : "Install"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
   );
 }
 
@@ -285,19 +438,29 @@ function MarketplaceCard({
   m,
   installed,
   installing,
+  error,
   onInstall,
 }: {
   m: MarketplaceAgent;
   installed: boolean;
   installing: boolean;
+  error?: string;
   onInstall: () => void;
 }) {
+  const comingSoon = m.available === false;
   return (
-    <li className="rounded-md border border-coal-500 bg-coal-600/60 p-3">
+    <li
+      className={cn(
+        "rounded-lg border p-3 transition-colors",
+        comingSoon
+          ? "border-white/5 bg-[color:var(--color-elev-1)] opacity-80"
+          : "border-white/5 bg-[color:var(--color-elev-2)] hover:bg-[color:var(--color-elev-3)]",
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="size-5 rounded bg-iri-blue/20 text-iri-blue grid place-items-center">
+            <span className="size-5 rounded bg-iri-violet/20 text-iri-violet grid place-items-center">
               <Bot className="size-3" />
             </span>
             <span className="text-[13px] font-semibold text-coal-50">{m.display_name}</span>
@@ -323,6 +486,14 @@ function MarketplaceCard({
               <Check className="size-3" />
               Installed
             </Badge>
+          ) : comingSoon ? (
+            <span
+              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-[12px] font-medium text-coal-200 bg-coal-500/40 ring-1 ring-inset ring-white/5"
+              title="This agent isn't available to install yet."
+            >
+              <Clock className="size-3.5" />
+              Coming soon
+            </span>
           ) : (
             <Button size="sm" variant="solid" onClick={onInstall} disabled={installing}>
               {installing ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
@@ -331,6 +502,18 @@ function MarketplaceCard({
           )}
         </div>
       </div>
+
+      {error && !installed && (
+        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-rust">
+          <AlertCircle className="size-3.5 shrink-0 mt-px" />
+          <span className="min-w-0">
+            {error}{" "}
+            <button type="button" onClick={onInstall} className="underline underline-offset-2 hover:text-rust/80">
+              Retry
+            </button>
+          </span>
+        </p>
+      )}
     </li>
   );
 }

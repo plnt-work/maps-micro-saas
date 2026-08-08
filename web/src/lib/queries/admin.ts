@@ -200,10 +200,15 @@ export function useInstalledAgents(tenantId: string | null) {
   });
 }
 
+export interface InstallVars {
+  slug: string;
+  config?: Record<string, unknown>;
+}
+
 export function useInstallAgent(tenantId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (slug: string) => src.install(tenantId!, slug),
+    mutationFn: ({ slug, config }: InstallVars) => src.install(tenantId!, slug, config),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["installed-agents", tenantId] });
     },
