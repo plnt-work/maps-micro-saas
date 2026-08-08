@@ -348,8 +348,10 @@ function ThinkingDots() {
   );
 }
 
-/** Strip the outgoing envelope prefix when displaying user turns back. */
+/** Strip the outgoing envelope (biz/agent prefix + geo suffix) for display. */
 function stripEnvelope(text: string): string {
   const m = text.match(/^\[biz:[^\s\]]+ agent:[^\s\]]+]\s*(.*)$/);
-  return m ? (m[1] || "") : text;
+  const body = m ? (m[1] || "") : text;
+  // Drop a trailing [@lat,lng] geolocation tag appended in Atlas.onSendRaw.
+  return body.replace(/\s*\[@-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?]\s*$/, "").trim();
 }
