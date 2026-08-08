@@ -22,7 +22,10 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from workflows.session import ConversationWorkflow, SessionInput
-from workflows.stub_activities import stub_run_microagent, stub_notify_booking, stub_installed_agents
+from workflows.stub_activities import (
+    stub_run_microagent, stub_notify_booking, stub_installed_agents,
+    stub_tenant_business,
+)
 
 
 TASK_QUEUE = "plnt-cloud-saga-test"
@@ -71,7 +74,7 @@ async def test_saga_happy_path(env: WorkflowEnvironment, tmp_path, monkeypatch) 
         env.client,
         task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents],
+        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
     ):
         handle = await env.client.start_workflow(
             ConversationWorkflow.run,
@@ -125,7 +128,7 @@ async def test_saga_compensation_on_notify_failure(env: WorkflowEnvironment, tmp
         env.client,
         task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents],
+        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
     ):
         handle = await env.client.start_workflow(
             ConversationWorkflow.run,

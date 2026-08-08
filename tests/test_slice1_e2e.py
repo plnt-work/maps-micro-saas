@@ -25,7 +25,10 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from workflows.session import ConversationWorkflow, SessionInput
-from workflows.stub_activities import stub_run_microagent, stub_notify_booking, stub_installed_agents
+from workflows.stub_activities import (
+    stub_run_microagent, stub_notify_booking, stub_installed_agents,
+    stub_tenant_business,
+)
 
 
 TASK_QUEUE = "plnt-cloud-test"
@@ -53,7 +56,7 @@ async def test_book_flow_end_to_end(env: WorkflowEnvironment) -> None:
         client,
         task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[stub_run_microagent, stub_installed_agents],
+        activities=[stub_run_microagent, stub_installed_agents, stub_tenant_business],
     ):
         handle = await client.start_workflow(
             ConversationWorkflow.run,
@@ -194,7 +197,7 @@ async def test_geolocation_parsed(env: WorkflowEnvironment) -> None:
         client,
         task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[capturing_run_microagent, stub_installed_agents],
+        activities=[capturing_run_microagent, stub_installed_agents, stub_tenant_business],
     ):
         handle = await client.start_workflow(
             ConversationWorkflow.run,
@@ -229,7 +232,7 @@ async def test_candidate_platform_set(env: WorkflowEnvironment) -> None:
         client,
         task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[stub_run_microagent, stub_installed_agents],
+        activities=[stub_run_microagent, stub_installed_agents, stub_tenant_business],
     ):
         handle = await client.start_workflow(
             ConversationWorkflow.run,
@@ -281,7 +284,7 @@ async def test_platform_plumbed_into_booking_provider(env: WorkflowEnvironment) 
         client,
         task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[capturing_run_microagent, stub_notify_booking, stub_installed_agents],
+        activities=[capturing_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
     ):
         handle = await client.start_workflow(
             ConversationWorkflow.run,

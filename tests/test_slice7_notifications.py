@@ -17,7 +17,10 @@ from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
 from temporalio.worker import Worker
 
 from workflows.session import ConversationWorkflow, SessionInput
-from workflows.stub_activities import stub_run_microagent, stub_notify_booking, stub_installed_agents
+from workflows.stub_activities import (
+    stub_run_microagent, stub_notify_booking, stub_installed_agents,
+    stub_tenant_business,
+)
 
 
 TASK_QUEUE = "plnt-cloud-slice7-test"
@@ -106,7 +109,7 @@ async def test_saga_happy_path_writes_confirmed_notification(env: WorkflowEnviro
     async with Worker(
         env.client, task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents],
+        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
     ):
         handle = await env.client.start_workflow(
             ConversationWorkflow.run,
@@ -141,7 +144,7 @@ async def test_saga_compensation_writes_compensated_notification(env: WorkflowEn
     async with Worker(
         env.client, task_queue=TASK_QUEUE,
         workflows=[ConversationWorkflow],
-        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents],
+        activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
     ):
         handle = await env.client.start_workflow(
             ConversationWorkflow.run,
