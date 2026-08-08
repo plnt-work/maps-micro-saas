@@ -19,6 +19,7 @@ from surface.catalogue_admin import router as catalogue_admin_router
 from surface.docs_upload import router as docs_upload_router
 from surface.onboard import router as onboard_router
 from surface.push import router as push_router
+from surface.storefront import router as storefront_router
 from surface.venues import router as venues_router
 
 
@@ -64,6 +65,7 @@ def create_app() -> FastAPI:
     app.include_router(docs_upload_router)
     app.include_router(onboard_router)
     app.include_router(push_router)
+    app.include_router(storefront_router)
     app.include_router(venues_router)
     return app
 
