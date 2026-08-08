@@ -164,7 +164,7 @@ export default function ReservationsTab({ tenantId }: Props) {
           <EmptyState
             icon={TicketCheck}
             title="No bookings yet"
-            description="When users confirm a slot, it lands here."
+            description="Share your chat link and confirmed slots land here."
           />
         }
       />

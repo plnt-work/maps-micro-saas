@@ -25,6 +25,7 @@ import type {
   MarketplaceResponse,
   NotificationEntry,
   NotificationsResponse,
+  OverviewResponse,
   SessionRow,
   SessionsResponse,
   TranscriptEntry,
@@ -404,34 +405,71 @@ export async function mockMarkNotificationsRead(
   return delay({ updated }, 150);
 }
 
-/* ─── overview KPIs derived from the same data ──────────────────── */
-export interface OverviewKpis {
-  conversations_24h: number;
-  bookings_24h: number;
-  active_users_24h: number;
-  avg_messages: number;
-  bookings_by_status: Record<Booking["status"], number>;
-  recent_sessions: SessionRow[];
-}
+/* ─── overview (Merchant Home) — dev-mock only ───────────────────────
+ * Matches the live GET /overview contract (OverviewResponse) so the
+ * VITE_ADMIN_LIVE=0 branch drives the same Merchant Home component. This
+ * is NEVER reached in live mode — the live hook calls live.getOverview.
+ * The synthetic guest names / businesses here are intentional dev fixtures
+ * and only render behind the explicit dev flag. */
+export async function mockOverview(_tid: string): Promise<OverviewResponse> {
+  const displayOf = (uid: string) =>
+    USERS.find((u) => u.user_id === uid)?.display ?? uid;
 
-export async function mockOverviewKpis(_tid: string): Promise<OverviewKpis> {
-  const since = MOCK_NOW - 24 * HOUR;
-  const recentSess = SESSIONS_STORE.filter((s) => s.last_message_at >= since);
-  const recentBook = BOOKINGS_STORE.filter((b) => b.created_at >= since);
-  const activeUsers = new Set(recentSess.map((s) => s.user_id)).size;
-  const avgMsg = recentSess.length
-    ? recentSess.reduce((sum, s) => sum + s.message_count, 0) / recentSess.length
-    : 0;
-  const byStatus: Record<Booking["status"], number> = {
-    pending: 0, confirmed: 0, failed: 0, cancelled: 0,
+  // "Today" = bookings whose slot falls on the MOCK_NOW calendar day.
+  const dayStart = Math.floor(MOCK_NOW / (24 * HOUR)) * 24 * HOUR;
+  const dayEnd = dayStart + 24 * HOUR;
+  const todays = BOOKINGS_STORE.filter((b) => {
+    const t = Math.floor(new Date(b.slot).getTime() / 1000);
+    return t >= dayStart && t < dayEnd;
+  }).sort((a, b) => new Date(a.slot).getTime() - new Date(b.slot).getTime());
+
+  const bookings: OverviewResponse["today"]["bookings"] = todays.map((b, i) => ({
+    time: b.slot,
+    user: displayOf(b.user_id),
+    party: 2 + (i % 4),
+    status: b.status,
+  }));
+
+  const upcoming = todays.find(
+    (b) => new Date(b.slot).getTime() / 1000 >= MOCK_NOW && b.status !== "cancelled",
+  );
+
+  const agents: OverviewResponse["agents"] = INSTALLED.map((a) => {
+    const market = MARKETPLACE_AGENTS.find((m) => m.slug === a.slug);
+    return {
+      slug: a.slug,
+      display_name: market?.display_name ?? a.slug,
+      chats_7d: a.conversation_count,
+      enabled: a.enabled,
+    };
+  });
+
+  const failed = BOOKINGS_STORE.filter((b) => b.status === "failed").slice(0, 2);
+  const needs_attention: OverviewResponse["needs_attention"] = failed.map((b) => ({
+    kind: "booking_failed" as const,
+    detail: `Booking ${b.booking_id} for ${displayOf(b.user_id)} failed to notify.`,
+    ts: b.slot,
+  }));
+
+  const since7d = MOCK_NOW - 7 * 24 * HOUR;
+  const totals: OverviewResponse["totals"] = {
+    conversations_7d: SESSIONS_STORE.filter((s) => s.last_message_at >= since7d).length,
+    bookings_7d: BOOKINGS_STORE.filter((b) => b.created_at >= since7d).length,
+    users_7d: new Set(
+      SESSIONS_STORE.filter((s) => s.last_message_at >= since7d).map((s) => s.user_id),
+    ).size,
   };
-  for (const b of BOOKINGS_STORE) byStatus[b.status] += 1;
+
   return delay({
-    conversations_24h: recentSess.length,
-    bookings_24h: recentBook.length,
-    active_users_24h: activeUsers,
-    avg_messages: Number(avgMsg.toFixed(1)),
-    bookings_by_status: byStatus,
-    recent_sessions: SESSIONS_STORE.slice(0, 8),
+    today: {
+      bookings_count: bookings.length,
+      next_booking: upcoming
+        ? { time: upcoming.slot, party: 2 + (todays.indexOf(upcoming) % 4), name: displayOf(upcoming.user_id) }
+        : null,
+      bookings,
+    },
+    agents,
+    needs_attention,
+    totals,
   });
 }

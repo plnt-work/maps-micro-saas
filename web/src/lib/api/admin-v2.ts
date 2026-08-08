@@ -20,6 +20,71 @@ function headers(): HeadersInit {
   return h;
 }
 
+/* ─── Overview (Merchant Home) ──────────────────────────────────── */
+
+/** One of today's bookings, as shown in the Merchant Home "Today" list. */
+export interface OverviewTodayBooking {
+  /** ISO 8601 timestamp of the reserved slot. */
+  time: string;
+  /** Guest name / identifier as the tenant knows them. */
+  user: string;
+  party: number;
+  status: BookingStatus;
+}
+
+export interface OverviewNextBooking {
+  /** ISO 8601 timestamp of the next upcoming booking today. */
+  time: string;
+  party: number;
+  name: string;
+}
+
+export interface OverviewToday {
+  bookings_count: number;
+  /** null when there is no upcoming booking left today. */
+  next_booking: OverviewNextBooking | null;
+  bookings: OverviewTodayBooking[];
+}
+
+export interface OverviewAgent {
+  slug: string;
+  display_name: string;
+  chats_7d: number;
+  enabled: boolean;
+}
+
+export type NeedsAttentionKind = "booking_failed" | "unanswered" | string;
+
+export interface OverviewAttentionItem {
+  kind: NeedsAttentionKind;
+  detail: string;
+  /** ISO 8601 timestamp. */
+  ts: string;
+}
+
+export interface OverviewTotals {
+  conversations_7d: number;
+  bookings_7d: number;
+  users_7d: number;
+}
+
+/** GET /v1/admin/tenants/:tid/overview — the Merchant Home payload. */
+export interface OverviewResponse {
+  today: OverviewToday;
+  agents: OverviewAgent[];
+  needs_attention: OverviewAttentionItem[];
+  totals: OverviewTotals;
+}
+
+export async function getOverview(tenantId: string): Promise<OverviewResponse> {
+  const r = await fetch(
+    `${BASE}/tenants/${encodeURIComponent(tenantId)}/overview`,
+    { headers: headers() },
+  );
+  if (!r.ok) throw new Error(`getOverview ${r.status}`);
+  return r.json();
+}
+
 /* ─── Bookings ──────────────────────────────────────────────────── */
 
 export type BookingStatus = "pending" | "confirmed" | "failed" | "cancelled";
