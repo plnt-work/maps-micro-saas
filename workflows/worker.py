@@ -40,14 +40,16 @@ def _activities():
     if STUB_ACTIVITY:
         from workflows.stub_activities import (
             stub_run_microagent, stub_notify_booking, stub_installed_agents,
+            stub_tenant_business,
         )
-        return [stub_run_microagent, stub_notify_booking, stub_installed_agents]
+        return [stub_run_microagent, stub_notify_booking, stub_installed_agents,
+                stub_tenant_business]
     from workflows.activities import (
         run_microagent, notify_booking, create_order, cancel_order,
-        installed_agents,
+        installed_agents, tenant_business,
     )
     return [run_microagent, notify_booking, create_order, cancel_order,
-            installed_agents]
+            installed_agents, tenant_business]
 
 
 async def main() -> None:

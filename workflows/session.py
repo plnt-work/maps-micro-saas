@@ -116,6 +116,12 @@ class ConversationWorkflow:
         # (installs are rare mid-session; a per-turn Activity read is cheap
         # and keeps a newly-installed agent live without a reconnect).
         self._installed: list[str] = []
+        # The tenant's claimed business (storefront), fetched once per session
+        # and cached. On a merchant storefront the business is already known,
+        # so booking/enquiry use this instead of re-discovering it. None until
+        # the first fetch; {} means "fetched, no claimed business" (discovery).
+        self._tenant_business: dict[str, Any] | None = None
+        self._tenant_business_fetched: bool = False
 
     # ─────────────────────────────────────────────────── signals & queries
 
@@ -185,9 +191,10 @@ class ConversationWorkflow:
         today_iso = workflow.now().date().isoformat()
         trace: list[dict[str, Any]] = []
 
-        # Strip the frontend's trailing "[@lat,lng]" geolocation marker so it
-        # doesn't leak into the LLM prompt, and stash the coords for the
-        # downstream resolve_business step.
+        # Strip the frontend's "[biz:<place_id> agent:<slug>]" storefront
+        # envelope so the classifier never mistakes the place_id for a
+        # business_query, then the trailing "[@lat,lng]" geolocation marker.
+        text = _strip_envelope(text)
         text, user_location = _extract_geolocation(text)
 
         # Expand ordinal references to concrete candidate names so the LLM
@@ -205,6 +212,10 @@ class ConversationWorkflow:
         # "not enabled yet" reply instead of running a chain the merchant
         # never turned on.
         self._installed = await self._fetch_installed()
+
+        # On a storefront the business is already claimed by the tenant, so the
+        # chain must not re-discover it. Fetch once, cache for the session.
+        claimed = await self._fetch_tenant_business()
 
         # 1. classify_intent — what does the user want? History is passed so
         # follow-ups like "near mumbai" carry the prior topic forward.
@@ -237,16 +248,21 @@ class ConversationWorkflow:
             if self._agent_missing(_booking_agent(self._installed)):
                 self._reply_not_enabled("booking", trace)
                 return
-            bq = str(cls_out.get("business_query") or "").strip() or text
-            self._push_reply("system", {"note": f"Looking up {bq}…"})
-            await self._handle_lookup(text, cls_out, today_iso, trace)
+            # On a storefront skip the "Looking up …" status — the business is
+            # already known — and reflect the claimed name instead.
+            look_note = (
+                f"Checking availability at {claimed['name']}…" if claimed.get("name")
+                else f"Looking up {str(cls_out.get('business_query') or '').strip() or text}…"
+            )
+            self._push_reply("system", {"note": look_note})
+            await self._handle_lookup(text, cls_out, today_iso, trace, claimed)
         elif kind == "question":
             enq = "enquiry-generic" if "enquiry-generic" in self._installed else None
             if self._agent_missing(enq):
                 self._reply_not_enabled("enquiry-generic", trace)
                 return
             self._push_reply("system", {"note": "Checking that for you…"})
-            if await self._handle_question(text, today_iso, trace):
+            if await self._handle_question(text, today_iso, trace, claimed):
                 return  # enquiry reply IS the user-facing say; skip the synthesizer
         elif kind == "confirm":
             biz = (self._pending or {}).get("business_name", "your booking")
@@ -264,32 +280,24 @@ class ConversationWorkflow:
     async def _handle_lookup(
         self, text: str, cls_out: dict[str, Any],
         today_iso: str, trace: list[dict[str, Any]],
+        claimed: dict[str, Any],
     ) -> None:
-        """Resolve a business and (when a single match is found) offer slots."""
-        business_query = str(cls_out.get("business_query") or "").strip()
-        # When the classifier strips too much (e.g. "pizza places in mumbai"
-        # → business_query="Mumbai"), the original user text carries the
-        # category + location together. Pass both so resolve_business can
-        # pick the richer signal.
-        if not business_query:
-            business_query = text
+        """Resolve a business and (when a single match is found) offer slots.
 
-        resolve_inputs: dict[str, Any] = {
-            "business_query": business_query,
-            "user_text": text,
-            "today": today_iso,
-        }
-        if self._user_location is not None:
-            resolve_inputs["user_location"] = dict(self._user_location)
-        resolved = await self._call_agent("resolve_business", resolve_inputs)
-        r_out = resolved.get("output", {})
-        trace.append({"role": "resolve_business", "output": r_out})
-        self._push_reply("resolve_business", r_out)
+        On a storefront the tenant's claimed business IS the resolved match,
+        so resolve_business is skipped entirely; discovery only runs when the
+        tenant has no claimed business (back-compat)."""
+        best = _business_as_best(claimed)
+        if best is not None:
+            # Storefront: use the claimed business directly, skip discovery.
+            self._push_reply("resolve_business", {"best_match": best, "source": "storefront"})
+            trace.append({"role": "resolve_business",
+                          "output": {"best_match": best, "source": "storefront"}})
+        else:
+            best = await self._discover_business(text, cls_out, today_iso, trace)
+            if best is None:
+                return
 
-        # Only run availability when we have a single confident match.
-        best = r_out.get("best_match")
-        if not isinstance(best, dict):
-            return
         business_name = str(best.get("name") or "")
         if not business_name:
             return
@@ -322,15 +330,53 @@ class ConversationWorkflow:
                 "provider": provider_for_platform(str(best.get("platform") or "")),
             }
 
+    async def _discover_business(
+        self, text: str, cls_out: dict[str, Any],
+        today_iso: str, trace: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """Discovery path — resolve a business via resolve_business.
+
+        Only runs for tenants with NO claimed business (back-compat with the
+        pre-storefront discovery flow). Returns the confident single match, or
+        None when there is nothing to check availability against."""
+        business_query = str(cls_out.get("business_query") or "").strip()
+        # When the classifier strips too much (e.g. "pizza places in mumbai"
+        # → business_query="Mumbai"), the original user text carries the
+        # category + location together. Pass both so resolve_business can
+        # pick the richer signal.
+        if not business_query:
+            business_query = text
+
+        resolve_inputs: dict[str, Any] = {
+            "business_query": business_query,
+            "user_text": text,
+            "today": today_iso,
+        }
+        if self._user_location is not None:
+            resolve_inputs["user_location"] = dict(self._user_location)
+        resolved = await self._call_agent("resolve_business", resolve_inputs)
+        r_out = resolved.get("output", {})
+        trace.append({"role": "resolve_business", "output": r_out})
+        self._push_reply("resolve_business", r_out)
+
+        # Only run availability when we have a single confident match.
+        best = r_out.get("best_match")
+        return best if isinstance(best, dict) else None
+
     async def _handle_question(
         self, text: str, today_iso: str, trace: list[dict[str, Any]],
+        claimed: dict[str, Any],
     ) -> bool:
         """Run the enquiry skill; emit its answer directly as the `say` reply.
 
         Retrieval (doc_context) is injected activity-side — the workflow only
-        passes the question + whatever business profile it has. Returns False
-        when the skill produced no answer, so the synthesizer can fall back.
+        passes the question + whatever business profile it has. On a storefront
+        the claimed business seeds the profile so answers are grounded in the
+        merchant. Returns False when the skill produced no answer.
         """
+        best = _business_as_best(claimed)
+        if best is not None and not self._business_profile:
+            self._business_profile = dict(best)
         enq = await self._call_agent("enquiry-generic", {
             "question": text,
             "business_profile": dict(self._business_profile),
@@ -470,6 +516,27 @@ class ConversationWorkflow:
         slugs = result.get("slugs") if isinstance(result, dict) else None
         return [str(s) for s in slugs] if isinstance(slugs, list) else []
 
+    async def _fetch_tenant_business(self) -> dict[str, Any]:
+        """The tenant's claimed business, fetched once per session and cached.
+
+        Returns {} when the tenant has no claimed business (discovery path)."""
+        assert self._input is not None
+        if self._tenant_business_fetched:
+            return self._tenant_business or {}
+        result = await workflow.execute_activity(
+            "tenant_business",
+            args=[{"tenant_id": self._input.tenant_id}],
+            start_to_close_timeout=timedelta(seconds=10),
+            retry_policy=RetryPolicy(
+                initial_interval=timedelta(seconds=1),
+                maximum_attempts=3,
+            ),
+        )
+        biz = result.get("business") if isinstance(result, dict) else None
+        self._tenant_business = dict(biz) if isinstance(biz, dict) else {}
+        self._tenant_business_fetched = True
+        return self._tenant_business
+
     def _agent_missing(self, resolved: str | None) -> bool:
         """True when the turn needs a marketplace agent the tenant hasn't
         enabled. A tenant with an EMPTY agents_dir opted out of the
@@ -557,6 +624,35 @@ _ISO_DT_RE = __import__("re").compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?
 _GEO_RE = __import__("re").compile(
     r"\s*\[@\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*$"
 )
+
+# Frontend storefront envelope: "[biz:<place_id> agent:<slug>] <user text>".
+_ENVELOPE_RE = __import__("re").compile(r"^\s*\[biz:[^\]]*\]\s*")
+
+
+def _strip_envelope(text: str) -> str:
+    """Drop a leading "[biz:<place_id> agent:<slug>]" storefront envelope so
+    the place_id never leaks into the classifier as a business_query."""
+    if not text:
+        return text
+    return _ENVELOPE_RE.sub("", text, count=1)
+
+
+def _business_as_best(business: dict[str, Any]) -> dict[str, Any] | None:
+    """Shape a tenant's claimed business into a resolve_business `best_match`.
+
+    Returns None when there is no claimed business (empty dict / no name), so
+    the caller falls back to discovery."""
+    if not business:
+        return None
+    name = str(business.get("name") or "").strip()
+    if not name:
+        return None
+    return {
+        "name": name,
+        "category": str(business.get("category") or ""),
+        "neighborhood": str(business.get("neighborhood") or business.get("address") or ""),
+        "platform": str(business.get("platform") or ""),
+    }
 
 
 def _extract_geolocation(text: str) -> tuple[str, dict[str, float] | None]:

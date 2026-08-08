@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import shutil
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 
 from surface.auth_deps import require_admin_or_merchant, require_tenant_access
+
+
+_WEEK_SECONDS = 7 * 24 * 3600
 
 
 # ─────────────────────────────────────────────────────────── helpers
@@ -125,6 +129,131 @@ def _aggregate_sessions(tid: str, user_filter: str | None = None) -> list[dict[s
     return out
 
 
+# ─────────────────────────────────────────────────────────── overview
+
+
+def _slot_date(slot: str) -> str | None:
+    """UTC calendar date (YYYY-MM-DD) of a booking slot's ISO datetime."""
+    if not slot:
+        return None
+    return slot.split("T", 1)[0] if "T" in slot else slot[:10] or None
+
+
+def _agents_overview(tid: str, since: float) -> list[dict[str, Any]]:
+    """Installed+enabled agents with a 7-day chat count.
+
+    chats_7d = distinct audit sessions where role == slug in the window
+    (an installed bundle's slug IS the role the loader serves it under, so
+    audit rows with that role are the agent's real conversations)."""
+    from microagents.loader import installed_enabled_slugs
+    from tenancy.audit import read_events
+
+    slugs = installed_enabled_slugs(tid)
+    sessions_by_role: dict[str, set[str]] = {}
+    for evt in read_events(tid):
+        ts = evt.get("ts")
+        if not isinstance(ts, (int, float)) or float(ts) < since:
+            continue
+        role = str(evt.get("role") or "")
+        sid = evt.get("session_id")
+        if role and sid:
+            sessions_by_role.setdefault(role, set()).add(str(sid))
+
+    out: list[dict[str, Any]] = []
+    for slug in slugs:
+        entry = _catalog_entry(slug) or {}
+        out.append({
+            "slug": slug,
+            "display_name": str(entry.get("display_name") or slug),
+            "chats_7d": len(sessions_by_role.get(slug, set())),
+            "enabled": True,
+        })
+    return out
+
+
+def _needs_attention(tid: str, since: float) -> list[dict[str, Any]]:
+    """Honest attention signals only.
+
+    A booking the saga rolled back lands in the ledger as `cancelled` with a
+    `compensation:` reason — that IS a real "failed to notify" event, so we
+    surface it. We don't invent categories we can't compute truthfully."""
+    from workflows.bookings_store import bookings_for
+
+    rows, _ = bookings_for(tid).list_all(status="cancelled", since=since)
+    out: list[dict[str, Any]] = []
+    for b in rows:
+        reason = b.cancel_reason or ""
+        if reason.startswith("compensation:"):
+            out.append({
+                "kind": "booking_failed",
+                "detail": f"Booking {b.booking_id} rolled back: {reason}",
+                "ts": (b.cancelled_at or b.created_at),
+            })
+    out.sort(key=lambda r: float(r["ts"]), reverse=True)
+    return out
+
+
+def _totals_7d(tid: str, since: float) -> dict[str, int]:
+    """Distinct conversations + users from audit, bookings created, in 7d."""
+    from tenancy.audit import read_events
+
+    sessions: set[str] = set()
+    users: set[str] = set()
+    for evt in read_events(tid):
+        ts = evt.get("ts")
+        if not isinstance(ts, (int, float)) or float(ts) < since:
+            continue
+        sid = evt.get("session_id")
+        if sid:
+            sessions.add(str(sid))
+        uid = evt.get("user_id")
+        if uid:
+            users.add(str(uid))
+
+    bookings_7d = sum(
+        1 for b in _all_bookings(tid, since=since)
+    )
+    return {
+        "conversations_7d": len(sessions),
+        "bookings_7d": bookings_7d,
+        "users_7d": len(users),
+    }
+
+
+def _today_overview(tid: str, today_iso: str) -> dict[str, Any]:
+    """Confirmed bookings whose slot falls on today's UTC date."""
+    rows = [
+        b for b in _all_bookings(tid, status_="confirmed")
+        if _slot_date(str(b["slot"])) == today_iso
+    ]
+    # party size is not persisted on either ledger, so it is reported as
+    # null rather than fabricated. The frontend renders it when present.
+    bookings = [
+        {
+            "time": str(b["slot"]),
+            "user": str(b["user_id"] or ""),
+            "party": None,
+            "status": str(b["status"]),
+        }
+        for b in rows
+    ]
+    bookings.sort(key=lambda r: r["time"])
+
+    next_booking: dict[str, Any] | None = None
+    if bookings:
+        first = bookings[0]
+        next_booking = {
+            "time": first["time"],
+            "party": first["party"],
+            "name": first["user"],
+        }
+    return {
+        "bookings_count": len(bookings),
+        "next_booking": next_booking,
+        "bookings": bookings,
+    }
+
+
 # ─────────────────────────────────────────────────────────── admin router
 
 
@@ -186,6 +315,27 @@ def get_transcript(tid: str, sid: str) -> dict[str, list[dict[str, Any]]]:
     for i, e in enumerate(entries, 1):
         e["seq"] = i
     return {"transcript": entries}
+
+
+@router.get("/tenants/{tid}/overview")
+def get_overview(tid: str) -> dict[str, Any]:
+    """Merchant home aggregates, computed from real per-tenant data.
+
+    A fresh tenant returns zeros/empty lists (the frontend renders empty
+    states); an unknown tenant 404s."""
+    from surface.admin import _load_meta
+
+    if _load_meta(tid) is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+
+    since = time.time() - _WEEK_SECONDS
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    return {
+        "today": _today_overview(tid, today_iso),
+        "agents": _agents_overview(tid, since),
+        "needs_attention": _needs_attention(tid, since),
+        "totals": _totals_7d(tid, since),
+    }
 
 
 # ─────────────────────────────────────────────────────────── notifications

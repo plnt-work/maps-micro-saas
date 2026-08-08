@@ -282,6 +282,15 @@ async def stub_installed_agents(req_dict: dict[str, Any]) -> dict[str, Any]:
     return {"slugs": installed_enabled_slugs(tenant_id)}
 
 
+@activity.defn(name="tenant_business")
+async def stub_tenant_business(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Stub claimed-business read — always {"business": None}.
+
+    Test tenants have no claimed business, so the workflow keeps its
+    resolve_business discovery path (existing e2e/saga tests stay valid)."""
+    return {"business": None}
+
+
 @activity.defn(name="notify_booking")
 async def stub_notify_booking(req_dict: dict[str, Any]) -> dict[str, Any]:
     """Stub notification step in the booking saga.

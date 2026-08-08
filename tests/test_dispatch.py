@@ -19,6 +19,7 @@ from temporalio.worker import Worker
 from workflows.session import ConversationWorkflow, SessionInput
 from workflows.stub_activities import (
     stub_run_microagent, stub_notify_booking, stub_installed_agents,
+    stub_tenant_business, _stub_compute,
 )
 
 TASK_QUEUE = "plnt-cloud-dispatch-test"
@@ -53,7 +54,7 @@ async def _run_turn(tid: str, message: str) -> list[dict[str, Any]]:
             client,
             task_queue=TASK_QUEUE,
             workflows=[ConversationWorkflow],
-            activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents],
+            activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
         ):
             handle = await client.start_workflow(
                 ConversationWorkflow.run,
@@ -130,5 +131,88 @@ async def test_empty_agents_dir_runs_default_chain():
     tid = "legacy"
     replies = await _run_turn(tid, "book a table at Joey's tomorrow")
     roles = [r["role"] for r in replies]
+    assert "resolve_business" in roles
+    assert "check_availability" in roles
+
+
+# ─────────────────────────────────────────── storefront-business injection
+
+
+async def _run_turn_with_business(
+    tid: str, message: str, business: dict[str, Any] | None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Run a turn against a tenant whose claimed business is `business`.
+
+    Returns (replies, roles_dispatched) where roles_dispatched is every role
+    the run_microagent activity was actually invoked with — so a test can
+    assert resolve_business was (or was not) called."""
+    from temporalio import activity
+
+    roles_seen: list[str] = []
+
+    @activity.defn(name="run_microagent")
+    async def capturing_run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
+        roles_seen.append(str(req_dict.get("role") or ""))
+        return _stub_compute(req_dict)
+
+    @activity.defn(name="tenant_business")
+    async def business_activity(req_dict: dict[str, Any]) -> dict[str, Any]:
+        return {"business": business}
+
+    async with await WorkflowEnvironment.start_local() as env:
+        client: Client = env.client
+        async with Worker(
+            client,
+            task_queue=TASK_QUEUE,
+            workflows=[ConversationWorkflow],
+            activities=[capturing_run_microagent, stub_notify_booking,
+                        stub_installed_agents, business_activity],
+        ):
+            handle = await client.start_workflow(
+                ConversationWorkflow.run,
+                SessionInput(tenant_id=tid, user_id="u1",
+                             session_id=f"s-{uuid.uuid4().hex[:6]}",
+                             force_backend="offline"),
+                id=f"disp-{uuid.uuid4().hex[:8]}",
+                task_queue=TASK_QUEUE,
+            )
+            await handle.signal("user_message", message)
+            replies: list[dict[str, Any]] = []
+            for _ in range(100):
+                replies = await handle.query("replies_since", 0)
+                if any(r["role"] == "say" for r in replies):
+                    break
+                await asyncio.sleep(0.1)
+            await handle.signal("close")
+    return replies, roles_seen
+
+
+async def test_claimed_business_skips_resolve_reaches_availability():
+    # Storefront: the tenant's own business is used directly; resolve_business
+    # is never dispatched, and check_availability still runs against it.
+    tid = "bakasur"
+    _install(tid, "booking-restaurant", "0.9.1")
+    business = {"name": "Bakasur", "category": "restaurant",
+                "address": "12 MG Rd, Bengaluru"}
+    replies, roles = await _run_turn_with_business(
+        tid, "book a table tomorrow", business)
+
+    assert "resolve_business" not in roles          # discovery skipped
+    assert "check_availability" in roles            # went straight to availability
+
+    resolve_reply = next(r for r in replies if r["role"] == "resolve_business")
+    assert resolve_reply["content"]["source"] == "storefront"
+    assert resolve_reply["content"]["best_match"]["name"] == "Bakasur"
+    avail = next(r for r in replies if r["role"] == "check_availability")
+    assert avail["content"]["slots"]
+
+
+async def test_no_claimed_business_still_resolves():
+    # Back-compat: a tenant with NO claimed business resolves via discovery.
+    tid = "discovery"
+    _install(tid, "booking-restaurant", "0.9.1")
+    replies, roles = await _run_turn_with_business(
+        tid, "book a table at Joey's tomorrow", None)
+
     assert "resolve_business" in roles
     assert "check_availability" in roles
