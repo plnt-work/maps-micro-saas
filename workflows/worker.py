@@ -40,16 +40,16 @@ def _activities():
     if STUB_ACTIVITY:
         from workflows.stub_activities import (
             stub_run_microagent, stub_notify_booking, stub_installed_agents,
-            stub_tenant_business,
+            stub_tenant_business, stub_real_availability,
         )
         return [stub_run_microagent, stub_notify_booking, stub_installed_agents,
-                stub_tenant_business]
+                stub_tenant_business, stub_real_availability]
     from workflows.activities import (
         run_microagent, notify_booking, create_order, cancel_order,
-        installed_agents, tenant_business,
+        installed_agents, tenant_business, real_availability,
     )
     return [run_microagent, notify_booking, create_order, cancel_order,
-            installed_agents, tenant_business]
+            installed_agents, tenant_business, real_availability]
 
 
 async def main() -> None:
@@ -89,6 +89,7 @@ async def main() -> None:
         "services.push_tokens", "services.expo_push",
         "services.business_owners", "services.installed_agents",
         "providers", "providers.base", "providers.resy", "providers.registry",
+        "providers.house_rules",
     )
     worker = Worker(
         client,

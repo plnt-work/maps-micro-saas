@@ -73,6 +73,27 @@ def _seed_audit():
         write_event(tenant_id=TID, session_id="s2", user_id="user-b", role=role)
 
 
+def _seed_transcript_audit():
+    """Audit events carrying real conversation text (the workflow persists
+    the user message on classify_intent and the say on the synth role)."""
+    from tenancy.audit import write_event
+
+    write_event(tenant_id=TID, session_id="s1", user_id="user-a",
+                role="classify_intent", text="table for two tonight")
+    write_event(tenant_id=TID, session_id="s1", user_id="user-a",
+                role="resolve_business")  # internal trace, no text
+    write_event(tenant_id=TID, session_id="s1", user_id="user-a",
+                role="synthesize_response", text="Sure — 7pm or 8pm work?")
+
+
+def _provision_business():
+    from surface.admin import provision_tenant_record
+
+    provision_tenant_record(TID, display_name="T One", extra={
+        "business": {"name": "Bakasur", "address": "MG Rd"},
+    })
+
+
 # ─────────────────────────────────────────────────────────── auth
 
 
@@ -138,20 +159,29 @@ def test_sessions_derived_from_audit(client):
     assert body["sessions"][0]["session_id"] == "s2"
 
 
-def test_transcript_for_session(client):
+def test_transcript_returns_text_and_business(client):
     c, _ = client
-    _seed_audit()
+    _provision_business()
+    _seed_transcript_audit()
 
     r = c.get(f"/v1/admin/tenants/{TID}/sessions/s1/transcript", headers=AUTH)
     assert r.status_code == 200
-    entries = r.json()["transcript"]
-    assert [e["seq"] for e in entries] == [1, 2, 3]
-    assert [e["role"] for e in entries] == [
-        "classify_intent", "resolve_business", "synthesize_response",
-    ]
-    for e in entries:
-        assert isinstance(e["content"], dict)
-        assert isinstance(e["at"], float)
+    body = r.json()
+    assert body["business"] == {"name": "Bakasur"}
+    turns = body["transcript"]
+    # Only events carrying real text render; internal trace (resolve_business)
+    # is excluded. classify_intent → user, synth → agent.
+    assert [t["role"] for t in turns] == ["user", "agent"]
+    assert turns[0]["text"] == "table for two tonight"
+    assert turns[1]["text"] == "Sure — 7pm or 8pm work?"
+    for t in turns:
+        assert isinstance(t["ts"], float)
+
+
+def test_transcript_unknown_tenant_404(client):
+    c, _ = client
+    r = c.get(f"/v1/admin/tenants/{TID}/sessions/s1/transcript", headers=AUTH)
+    assert r.status_code == 404
 
 
 # ─────────────────────────────────────────────────────────── users
@@ -196,6 +226,51 @@ def test_marketplace_catalog(client):
     assert "booking-restaurant" in slugs
     assert "enquiry-generic" in slugs
     assert "booking-salon" not in slugs and "intake-clinic" not in slugs
+
+
+def test_marketplace_surfaces_config_schema(client):
+    c, _ = client
+    r = c.get("/v1/marketplace/agents", headers=AUTH)
+    by_slug = {a["slug"]: a for a in r.json()["agents"]}
+
+    rest = by_slug["booking-restaurant"]["config_schema"]
+    assert set(rest) == {"open_hours", "turn_minutes", "party_min", "party_max"}
+    assert rest["turn_minutes"]["default"] == 90
+    assert rest["party_max"]["default"] == 8
+
+    salon = by_slug["booking-salon"]["config_schema"]
+    assert set(salon) == {"services", "stylists"}
+
+    # enquiry declares no house-rules config.
+    assert by_slug["enquiry-generic"]["config_schema"] == {}
+
+
+# ─────────────────────────────────────────────────────────── business patch
+
+
+def test_patch_business_updates_location(client):
+    c, _ = client
+    from surface.admin import provision_tenant_record
+    provision_tenant_record(TID, display_name="T One", extra={
+        "business": {"name": "Bakasur", "address": "old"},
+    })
+
+    r = c.patch(f"/v1/admin/tenants/{TID}/business", headers=AUTH,
+                json={"lat": 1.5, "lng": 2.5, "address": "new"})
+    assert r.status_code == 200
+    biz = r.json()
+    assert biz["lat"] == 1.5 and biz["lng"] == 2.5 and biz["address"] == "new"
+    assert biz["name"] == "Bakasur"  # untouched fields preserved
+
+    # PATCH persisted; re-patch a single field leaves the rest.
+    r = c.patch(f"/v1/admin/tenants/{TID}/business", headers=AUTH, json={"lat": 9.9})
+    assert r.json()["lat"] == 9.9 and r.json()["lng"] == 2.5
+
+
+def test_patch_business_unknown_tenant_404(client):
+    c, _ = client
+    r = c.patch(f"/v1/admin/tenants/{TID}/business", headers=AUTH, json={"lat": 1.0})
+    assert r.status_code == 404
 
 
 # ─────────────────────────────────────────────────────────── install flow

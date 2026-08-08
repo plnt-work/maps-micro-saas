@@ -55,8 +55,12 @@ def write_event(
     status: str = "ok",
     has_output: bool = True,
     detail: str | None = None,
+    text: str | None = None,
 ) -> None:
-    """Append one audit event. Never raises (audit must not break the spawn)."""
+    """Append one audit event. Never raises (audit must not break the spawn).
+
+    `text` carries user-facing conversation content (the user message, the
+    synthesized reply) so the transcript endpoint can render real turns."""
     if not tenant_id:
         return
     evt: dict[str, Any] = {
@@ -69,6 +73,8 @@ def write_event(
     }
     if detail:
         evt["detail"] = detail[:500]
+    if text:
+        evt["text"] = text[:4000]
     try:
         path = _audit_path(tenant_id)
         line = json.dumps(evt) + "\n"

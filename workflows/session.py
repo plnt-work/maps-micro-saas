@@ -274,8 +274,12 @@ class ConversationWorkflow:
 
         # 3. Synthesize the user-facing reply over the full trace, in the
         # voice of the tenant's installed booking agent when this is a
-        # booking-shaped turn.
-        await self._emit_synthesized_reply(text, trace, today_iso, self._synth_role(kind))
+        # booking-shaped turn. The claimed business is passed so greeting /
+        # smalltalk turns speak AS the business ("Welcome to <name> …") rather
+        # than asking which business the user wants.
+        await self._emit_synthesized_reply(
+            text, trace, today_iso, self._synth_role(kind), claimed,
+        )
 
     async def _handle_lookup(
         self, text: str, cls_out: dict[str, Any],
@@ -305,16 +309,21 @@ class ConversationWorkflow:
 
         self._push_reply("system", {"note": f"Checking availability at {business_name}…"})
 
-        slots = await self._call_agent(
-            "check_availability",
-            {
-                "business_name": business_name,
-                "category": str(best.get("category") or ""),
-                "date_hint": str(cls_out.get("date_hint") or ""),
-                "today": today_iso,
-            },
-        )
-        s_out = slots.get("output", {})
+        # Prefer real config-driven slots when the tenant has a configured
+        # booking agent (house-rules schedule). Falls back to the LLM
+        # check_availability skill otherwise (back-compat).
+        s_out = await self._real_availability(cls_out, today_iso)
+        if s_out is None:
+            slots = await self._call_agent(
+                "check_availability",
+                {
+                    "business_name": business_name,
+                    "category": str(best.get("category") or ""),
+                    "date_hint": str(cls_out.get("date_hint") or ""),
+                    "today": today_iso,
+                },
+            )
+            s_out = slots.get("output", {})
         trace.append({"role": "check_availability", "output": s_out})
         self._push_reply("check_availability", s_out)
 
@@ -326,7 +335,9 @@ class ConversationWorkflow:
             self._pending = {
                 "business_id": biz_key,
                 "business_name": business_name,
-                "slots": [str(s) for s in slot_list],
+                # Salon slots are {time, stylist} dicts; the pending offer
+                # tracks the ISO time so slot-pick matching still works.
+                "slots": [_slot_time(s) for s in slot_list],
                 "provider": provider_for_platform(str(best.get("platform") or "")),
             }
 
@@ -437,9 +448,11 @@ class ConversationWorkflow:
     async def _emit_synthesized_reply(
         self, text: str, trace: list[dict[str, Any]], today_iso: str,
         synth_role: str = "synthesize_response",
+        claimed: dict[str, Any] | None = None,
     ) -> None:
         """Run the synthesizer (or the installed booking-agent voice) over the
         turn-trace; push the result as the single user-facing `say` reply."""
+        business_name = str((claimed or {}).get("name") or "")
         # On synthesizer failure, fall back to a hand-shaped reply so the
         # user always sees SOMETHING.
         try:
@@ -451,6 +464,9 @@ class ConversationWorkflow:
                     "today": today_iso,
                     "history": self._history[:-1],
                     "pending": self._pending_summary(),
+                    # Grounds greeting/smalltalk in the claimed business so the
+                    # reply greets AS the merchant, not "which business?".
+                    "business": dict(claimed) if claimed else {},
                 },
             )
             s_out = synth.get("output", {}) or {}
@@ -461,7 +477,7 @@ class ConversationWorkflow:
             action = None
 
         if not say:
-            say, action = _fallback_reply(trace, self._pending)
+            say, action = _fallback_reply(trace, self._pending, business_name)
         self._finalize_say(say, action)
 
     def _finalize_say(self, say: str, action: Any) -> None:
@@ -537,6 +553,37 @@ class ConversationWorkflow:
         self._tenant_business_fetched = True
         return self._tenant_business
 
+    async def _real_availability(
+        self, cls_out: dict[str, Any], today_iso: str,
+    ) -> dict[str, Any] | None:
+        """Config-driven slots via the real_availability Activity.
+
+        Returns the availability output ({slots, ...}) when the tenant has a
+        configured booking agent, or None so the caller falls back to the
+        check_availability LLM skill (back-compat with unconfigured tenants)."""
+        assert self._input is not None
+        slug = _booking_agent(self._installed)
+        if slug is None:
+            return None
+        result = await workflow.execute_activity(
+            "real_availability",
+            args=[{
+                "tenant_id": self._input.tenant_id,
+                "slug": slug,
+                "date_hint": str(cls_out.get("date_hint") or ""),
+                "today": today_iso,
+                "service_name": str(cls_out.get("service") or ""),
+            }],
+            start_to_close_timeout=timedelta(seconds=10),
+            retry_policy=RetryPolicy(
+                initial_interval=timedelta(seconds=1),
+                maximum_attempts=3,
+            ),
+        )
+        if not isinstance(result, dict) or not result.get("configured"):
+            return None
+        return {"slots": result.get("slots") or [], "source": "house_rules"}
+
     def _agent_missing(self, resolved: str | None) -> bool:
         """True when the turn needs a marketplace agent the tenant hasn't
         enabled. A tenant with an EMPTY agents_dir opted out of the
@@ -581,11 +628,13 @@ class ConversationWorkflow:
 
 def _fallback_reply(
     trace: list[dict[str, Any]], pending: dict[str, Any] | None,
+    business_name: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """Last-resort reply when the synthesizer doesn't produce a valid output.
 
     Scans the trace for the dominant signal and emits a hand-shaped say+action.
-    This keeps the UX from ever showing a blank turn.
+    This keeps the UX from ever showing a blank turn. On a claimed storefront
+    the smalltalk fallback greets AS the business rather than asking which one.
     """
     last = trace[-1] if trace else None
     if last and last["role"] == "booking_saga":
@@ -615,7 +664,9 @@ def _fallback_reply(
             return ("I found a few options — which one?", {"kind": "show_candidates", "candidates": cands})
         if not cands:
             return ("I couldn't find a real business matching that. Try a specific name?", None)
-    # smalltalk / classify-only
+    # smalltalk / classify-only — greet AS the claimed business when there is one.
+    if business_name:
+        return (f"Welcome to {business_name} — want to book a table?", None)
     return ("Hi! I can help find and book a business. What are you looking for?", None)
 
 
@@ -655,6 +706,14 @@ def _business_as_best(business: dict[str, Any]) -> dict[str, Any] | None:
         "neighborhood": str(business.get("neighborhood") or address or ""),
         "platform": str(business.get("platform") or ""),
     }
+
+
+def _slot_time(slot: Any) -> str:
+    """ISO time of a slot. House-rules salon slots are {time, stylist} dicts;
+    restaurant slots are plain ISO strings."""
+    if isinstance(slot, dict):
+        return str(slot.get("time") or "")
+    return str(slot)
 
 
 def _extract_geolocation(text: str) -> tuple[str, dict[str, float] | None]:

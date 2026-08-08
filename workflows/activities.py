@@ -16,6 +16,7 @@ involved in this step.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field, asdict
 from typing import Any
 
@@ -52,6 +53,25 @@ class MicroagentResult:
     output: dict[str, Any]
     steps: int = 0
     error: str | None = None
+
+
+# Roles whose output holds the synthesized user-facing reply.
+_SAY_ROLES = {
+    "synthesize_response", "booking-restaurant", "booking-salon",
+    "intake-clinic", "enquiry-generic",
+}
+
+
+def _transcript_text(role: str, inputs: dict[str, Any], output: dict[str, Any]) -> str | None:
+    """Conversation text worth persisting for the transcript endpoint.
+
+    classify_intent carries the raw user message; synth/enquiry roles carry
+    the say. Other roles are internal trace with no user-facing text."""
+    if role == "classify_intent":
+        return str(inputs.get("text") or "") or None
+    if role in _SAY_ROLES:
+        return str((output or {}).get("say") or "") or None
+    return None
 
 
 # ─────────────────────────────────────────────────────────── activities
@@ -118,6 +138,7 @@ async def run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
             audit_write(
                 tenant_id=req.tenant_id, session_id=req.session_id, user_id=req.user_id,
                 role=req.role, status="ok", has_output=bool(loop_result.output),
+                text=_transcript_text(req.role, inputs, loop_result.output),
             )
 
         return asdict(MicroagentResult(
@@ -141,6 +162,108 @@ async def installed_agents(req_dict: dict[str, Any]) -> dict[str, Any]:
 
     tenant_id = str(req_dict.get("tenant_id") or "")
     return {"slugs": installed_enabled_slugs(tenant_id)}
+
+
+@activity.defn(name="tenant_business")
+async def tenant_business(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Return the tenant's claimed business (from tenant.json), or {}.
+
+    On a merchant storefront the business is already known, so the workflow
+    uses this instead of re-discovering it. Filesystem read — workflow-safe
+    only via an Activity.
+    """
+    from surface.admin import _load_meta
+
+    meta = _load_meta(str(req_dict.get("tenant_id") or ""))
+    biz = (meta or {}).get("business") if isinstance(meta, dict) else None
+    return {"business": biz if isinstance(biz, dict) else None}
+
+
+def _config_to_schedule(slug: str, config: dict[str, Any]) -> dict[str, Any]:
+    """Map an installed booking agent's config.json into a house_rules schedule.
+
+    Restaurant config (open_hours/turn_minutes/party_min/party_max) and salon
+    config (services/stylists) both feed providers.house_rules.HouseRulesAdapter.
+    """
+    if slug == "booking-salon":
+        return {
+            "services": list(config.get("services") or []),
+            "stylists": list(config.get("stylists") or []),
+        }
+    schedule: dict[str, Any] = {}
+    if config.get("open_hours"):
+        schedule["open_hours"] = config["open_hours"]
+    if config.get("turn_minutes") is not None:
+        schedule["turn_minutes"] = config["turn_minutes"]
+    lo = config.get("party_min")
+    hi = config.get("party_max")
+    if lo is not None or hi is not None:
+        schedule["party_size_range"] = [int(lo or 1), int(hi or 99)]
+    return schedule
+
+
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+_WEEKDAYS = {
+    "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+    "friday": 4, "saturday": 5, "sunday": 6,
+}
+
+
+def _resolve_date(date_hint: str, today_iso: str) -> str:
+    """Best-effort date_hint → ISO date. Handles today/tomorrow and weekday
+    names; defaults to today when nothing parses. Explicit ISO passes through."""
+    from datetime import date, timedelta
+
+    try:
+        today = date.fromisoformat(today_iso)
+    except ValueError:
+        return today_iso
+    hint = (date_hint or "").lower()
+    iso_match = _ISO_DATE_RE.search(hint)
+    if iso_match:
+        return iso_match.group(0)
+    if "tomorrow" in hint:
+        return (today + timedelta(days=1)).isoformat()
+    for name, dow in _WEEKDAYS.items():
+        if name in hint:
+            delta = (dow - today.weekday()) % 7
+            return (today + timedelta(days=delta or 7)).isoformat()
+    return today_iso
+
+
+@activity.defn(name="real_availability")
+async def real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Compute real slots from the tenant's installed booking-agent config.
+
+    Reads config.json for `slug` off the tenant's agents_dir, maps it to a
+    house_rules schedule, and returns {"slots": [...], "configured": bool}.
+    `configured` is False when the agent has no house-rules config yet — the
+    workflow then falls back to the check_availability LLM skill.
+    """
+    from providers.house_rules import HouseRulesAdapter
+    from surface.admin_v2 import _agents_dir, _installed_bundles, _read_config
+
+    tenant_id = str(req_dict.get("tenant_id") or "")
+    slug = str(req_dict.get("slug") or "")
+    today_iso = str(req_dict.get("today") or "")
+    date_iso = str(req_dict.get("date") or "") or _resolve_date(
+        str(req_dict.get("date_hint") or ""), today_iso,
+    )
+    party_size = int(req_dict.get("party_size") or 2)
+    service_name = str(req_dict.get("service_name") or "")
+
+    bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
+    config = _read_config(bundle_dir) if bundle_dir is not None else {}
+    schedule = _config_to_schedule(slug, config)
+    adapter = HouseRulesAdapter(schedule)
+    if not adapter.is_configured() or not date_iso:
+        return {"slots": [], "configured": False}
+    slots = adapter.availability(
+        provider_id=slug, date_iso=date_iso,
+        party_size=party_size, service_name=service_name,
+    )
+    return {"slots": slots, "configured": True}
 
 
 @activity.defn(name="notify_booking")

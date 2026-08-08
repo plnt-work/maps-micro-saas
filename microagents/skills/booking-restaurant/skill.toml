@@ -40,3 +40,25 @@ type = ["object", "null"]
 
 [graph]
 can_spawn = []
+
+# House-rules config surfaced by the marketplace endpoint and rendered as the
+# install/settings form. Read by providers/house_rules.py to compute real slots.
+[config_schema.open_hours]
+type = "hours"
+label = "Opening hours (per weekday)"
+default = { mon = [["11:00", "23:00"]], tue = [["11:00", "23:00"]], wed = [["11:00", "23:00"]], thu = [["11:00", "23:00"]], fri = [["11:00", "23:00"]], sat = [["11:00", "23:00"]], sun = [["11:00", "23:00"]] }
+
+[config_schema.turn_minutes]
+type = "number"
+label = "Table turn time (minutes)"
+default = 90
+
+[config_schema.party_min]
+type = "number"
+label = "Minimum party size"
+default = 1
+
+[config_schema.party_max]
+type = "number"
+label = "Maximum party size"
+default = 8
