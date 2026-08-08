@@ -58,8 +58,8 @@ export type NeedsAttentionKind = "booking_failed" | "unanswered" | string;
 export interface OverviewAttentionItem {
   kind: NeedsAttentionKind;
   detail: string;
-  /** ISO 8601 timestamp. */
-  ts: string;
+  /** Epoch seconds (float) — consistent with other admin_v2 timestamps. */
+  ts: number;
 }
 
 export interface OverviewTotals {
