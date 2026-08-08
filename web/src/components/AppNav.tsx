@@ -47,24 +47,24 @@ interface Props {
 export default function AppNav({ active, children, className }: Props) {
   const reduced = useReducedMotion();
   const location = useLocation();
-  const dark = active === "console";
+  // The console is now a light Google surface — no longer a dark chrome.
+  const consoleSurface = active === "console";
 
   return (
     <header
       className={cn(
         "relative z-30 flex h-14 items-center gap-4 px-4",
-        dark
-          ? "bg-coal-700/80 text-coal-50 border-b border-white/5"
-          : "bg-paper-50/80 text-ink-800 border-b border-paper-500/70",
-        "backdrop-blur-xl",
+        consoleSurface
+          // Google-clean: white bar, hairline bottom border, no blur wash.
+          ? "bg-white text-[color:var(--color-g-ink)] border-b border-[color:var(--color-g-line)]"
+          : "bg-paper-50/80 text-ink-800 border-b border-paper-500/70 backdrop-blur-xl",
         className,
       )}
-      style={{
-        // bright top edge — the "material weight" cue from the brief.
-        boxShadow: dark
-          ? "inset 0 1px 0 rgba(255,255,255,0.06)"
-          : "inset 0 1px 0 rgba(255,255,255,0.6)",
-      }}
+      style={
+        consoleSurface
+          ? undefined
+          : { boxShadow: "inset 0 1px 0 rgba(255,255,255,0.6)" }
+      }
     >
       {/* Brand — links home to Chat. */}
       <Link
@@ -72,7 +72,7 @@ export default function AppNav({ active, children, className }: Props) {
         className="inline-flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-iri-violet/40"
         aria-label="plnt — go to Chat"
       >
-        <Logo tone={dark ? "light" : "dark"} size={20} />
+        <Logo tone="dark" size={20} />
       </Link>
 
       {/* Primary destinations. */}
@@ -95,9 +95,9 @@ export default function AppNav({ active, children, className }: Props) {
                 "relative inline-flex items-center gap-2 h-9 rounded-full px-3.5 text-[13px] font-medium",
                 "outline-none transition-colors focus-visible:ring-2 focus-visible:ring-iri-violet/40",
                 isActive
-                  ? dark ? "text-coal-50" : "text-ink-800"
-                  : dark
-                    ? "text-coal-200 hover:text-coal-50 hover:bg-white/5"
+                  ? consoleSurface ? "text-[color:var(--color-g-blue)]" : "text-ink-800"
+                  : consoleSurface
+                    ? "text-[color:var(--color-g-ink-2)] hover:text-[color:var(--color-g-ink)] hover:bg-[color:var(--color-g-canvas-2)]"
                     : "text-ink-200 hover:text-ink-700 hover:bg-paper-200",
               )}
             >
@@ -107,7 +107,7 @@ export default function AppNav({ active, children, className }: Props) {
                   transition={reduced ? crossFade : springFast}
                   className={cn(
                     "absolute inset-0 rounded-full",
-                    dark ? "bg-white/10 ring-1 ring-inset ring-white/10" : "bg-paper-300 ring-1 ring-inset ring-paper-600/60",
+                    consoleSurface ? "bg-[color:var(--color-g-blue-tint)]" : "bg-paper-300 ring-1 ring-inset ring-paper-600/60",
                   )}
                 />
               )}

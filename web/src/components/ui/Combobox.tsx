@@ -92,45 +92,45 @@ export const Combobox = forwardRef<HTMLButtonElement, Props>(function Combobox(
         aria-label={ariaLabel}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-md border border-coal-500 bg-coal-600/60 px-2.5 text-[13px] text-coal-50",
-          "hover:border-coal-400 transition-colors outline-none",
-          "focus-visible:ring-2 focus-visible:ring-iri-blue/40",
-          "min-w-[160px]",
+          "inline-flex h-9 items-center gap-1.5 rounded-lg border border-[color:var(--color-g-line)] bg-white px-3 text-[13px] text-[color:var(--color-g-ink)]",
+          "hover:bg-[color:var(--color-g-canvas)] transition-colors outline-none",
+          "focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40",
+          "min-w-[180px]",
           triggerClassName,
         )}
       >
         <span className="flex-1 truncate text-left">
-          {selected ? selected.label : <span className="text-coal-200">{placeholder}</span>}
+          {selected ? selected.label : <span className="text-[color:var(--color-g-ink-2)]">{placeholder}</span>}
         </span>
-        <ChevronsUpDown className="size-3.5 text-coal-200 shrink-0" />
+        <ChevronsUpDown className="size-4 text-[color:var(--color-g-ink-2)] shrink-0" />
       </button>
 
       {open && (
         <div
           role="listbox"
           className={cn(
-            "absolute z-50 mt-1 w-[280px] rounded-lg border border-coal-500 bg-coal-700 shadow-lg overflow-hidden",
+            "absolute z-50 mt-1 w-[280px] rounded-xl border border-[color:var(--color-g-line)] bg-white shadow-[var(--shadow-g-2)] overflow-hidden",
             contentClassName,
           )}
         >
-          <Command label={ariaLabel ?? placeholder} className="text-coal-50">
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-coal-500">
-              <Search className="size-3.5 text-coal-200" aria-hidden />
+          <Command label={ariaLabel ?? placeholder} className="text-[color:var(--color-g-ink)]">
+            <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[color:var(--color-g-line-2)]">
+              <Search className="size-4 text-[color:var(--color-g-ink-2)]" aria-hidden />
               <Command.Input
                 placeholder={searchPlaceholder}
                 autoFocus
-                className="flex-1 bg-transparent outline-none text-sm text-coal-50 placeholder:text-coal-200"
+                className="flex-1 bg-transparent outline-none text-sm text-[color:var(--color-g-ink)] placeholder:text-[color:var(--color-g-ink-2)]"
               />
             </div>
-            <Command.List className="max-h-[280px] overflow-y-auto p-1">
-              <Command.Empty className="px-3 py-6 text-center text-[12px] text-coal-200">
+            <Command.List className="max-h-[280px] overflow-y-auto p-1.5">
+              <Command.Empty className="px-3 py-6 text-center text-[12px] text-[color:var(--color-g-ink-2)]">
                 {emptyText}
               </Command.Empty>
               {clearLabel && value && (
                 <Command.Item
                   value={`__clear__ ${clearLabel}`}
                   onSelect={() => { onChange(null); setOpen(false); }}
-                  className="cursor-pointer px-3 py-1.5 rounded text-[13px] text-coal-200 hover:bg-coal-500/60 data-[selected=true]:bg-coal-500/60"
+                  className="cursor-pointer px-3 py-2 rounded-lg text-[13px] text-[color:var(--color-g-ink-2)] hover:bg-[color:var(--color-g-canvas-2)] data-[selected=true]:bg-[color:var(--color-g-canvas-2)]"
                 >
                   {clearLabel}
                 </Command.Item>
@@ -143,14 +143,14 @@ export const Combobox = forwardRef<HTMLButtonElement, Props>(function Combobox(
                     value={[it.value, ...(it.keywords ?? [])].join(" ")}
                     onSelect={() => { onChange(it.value); setOpen(false); }}
                     className={cn(
-                      "cursor-pointer flex items-center gap-2 px-3 py-1.5 rounded text-[13px]",
-                      "data-[selected=true]:bg-coal-500/60",
-                      isSelected ? "text-coal-50" : "text-coal-100",
+                      "cursor-pointer flex items-center gap-2 px-3 py-2 rounded-lg text-[13px]",
+                      "data-[selected=true]:bg-[color:var(--color-g-canvas-2)]",
+                      isSelected ? "text-[color:var(--color-g-ink)]" : "text-[color:var(--color-g-ink)]",
                     )}
                   >
-                    <Check className={cn("size-3.5 shrink-0", isSelected ? "opacity-100 text-iri-blue" : "opacity-0")} />
+                    <Check className={cn("size-4 shrink-0", isSelected ? "opacity-100 text-[color:var(--color-g-blue)]" : "opacity-0")} />
                     <span className="flex-1 truncate">{it.label}</span>
-                    {it.trailing && <span className="text-[11px] text-coal-200">{it.trailing}</span>}
+                    {it.trailing && <span className="text-[11px] text-[color:var(--color-g-ink-2)]">{it.trailing}</span>}
                   </Command.Item>
                 );
               })}

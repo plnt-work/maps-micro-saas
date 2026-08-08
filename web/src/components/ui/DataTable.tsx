@@ -72,11 +72,11 @@ export function DataTable<T>({
   const showEmpty = !loading && rows.length === 0;
 
   return (
-    <div className={cn("relative overflow-auto rounded-lg border border-coal-500 bg-coal-700/60", className)}>
-      <table className="w-full border-collapse text-[13px] text-coal-50">
-        <thead className="sticky top-0 z-10 bg-coal-700/95 backdrop-blur-sm">
+    <div className={cn("relative overflow-auto rounded-xl border border-[color:var(--color-g-line)] bg-white shadow-[var(--shadow-g-1)]", className)}>
+      <table className="w-full border-collapse text-[13px] text-[color:var(--color-g-ink)]">
+        <thead className="sticky top-0 z-10 bg-[color:var(--color-g-canvas)]">
           {headers.map((hg) => (
-            <tr key={hg.id} className="border-b border-coal-500">
+            <tr key={hg.id} className="border-b border-[color:var(--color-g-line)]">
               {hg.headers.map((header) => {
                 const canSort = header.column.getCanSort();
                 const sort = header.column.getIsSorted();
@@ -84,8 +84,8 @@ export function DataTable<T>({
                   <th
                     key={header.id}
                     className={cn(
-                      "h-9 px-3 text-left text-[11px] uppercase tracking-wide text-coal-200 font-medium",
-                      canSort && "cursor-pointer select-none hover:text-coal-50",
+                      "h-11 px-4 text-left text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] font-medium",
+                      canSort && "cursor-pointer select-none hover:text-[color:var(--color-g-ink)]",
                     )}
                     style={{ width: header.getSize() === 150 ? undefined : header.getSize() }}
                     onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
@@ -106,10 +106,10 @@ export function DataTable<T>({
         </thead>
         <tbody>
           {loading && Array.from({ length: loadingRows }).map((_, i) => (
-            <tr key={`sk-${i}`} className="border-b border-coal-500/60">
+            <tr key={`sk-${i}`} className="border-b border-[color:var(--color-g-line-2)]">
               {table.getAllLeafColumns().map((c) => (
-                <td key={c.id} className="h-10 px-3">
-                  <div className="h-3 w-2/3 rounded bg-coal-500 animate-pulse-soft" />
+                <td key={c.id} className="h-12 px-4">
+                  <div className="h-3 w-2/3 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
                 </td>
               ))}
             </tr>
@@ -134,13 +134,13 @@ export function DataTable<T>({
                     : undefined
                 }
                 className={cn(
-                  "border-b border-coal-500/60 transition-colors",
-                  clickable && "cursor-pointer hover:bg-coal-500/40 focus:bg-coal-500/40 outline-none",
-                  active && "bg-coal-500/60 hover:bg-coal-500/60",
+                  "border-b border-[color:var(--color-g-line-2)] transition-colors",
+                  clickable && "cursor-pointer hover:bg-[color:var(--color-g-canvas)] focus:bg-[color:var(--color-g-canvas)] outline-none",
+                  active && "bg-[color:var(--color-g-blue-tint)] hover:bg-[color:var(--color-g-blue-tint)]",
                 )}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="h-10 px-3 align-middle text-coal-100">
+                  <td key={cell.id} className="h-12 px-4 align-middle text-[color:var(--color-g-ink)]">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}

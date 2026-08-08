@@ -105,15 +105,15 @@ export default function AgentsTab({ tenantId }: Props) {
           const a = info.row.original;
           const market = marketQ.data?.agents.find((m) => m.slug === a.slug);
           return (
-            <div className="flex items-center gap-2">
-              <span className="size-6 rounded-md bg-iri-blue/20 text-iri-blue grid place-items-center">
-                <Bot className="size-3.5" />
+            <div className="flex items-center gap-2.5">
+              <span className="size-7 rounded-lg bg-[color:var(--color-g-blue-tint)] text-[color:var(--color-g-blue)] grid place-items-center">
+                <Bot className="size-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-coal-50 font-medium leading-tight">
+                <div className="text-[color:var(--color-g-ink)] font-medium leading-tight">
                   {market?.display_name ?? a.slug}
                 </div>
-                <div className="font-mono text-[10.5px] text-coal-200 leading-tight">{a.slug}</div>
+                <div className="font-mono text-[10.5px] text-[color:var(--color-g-ink-2)] leading-tight">{a.slug}</div>
               </div>
             </div>
           );
@@ -133,10 +133,10 @@ export default function AgentsTab({ tenantId }: Props) {
               }}
               className={cn(
                 "inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-[11px] font-medium border transition-colors outline-none",
-                "focus-visible:ring-2 focus-visible:ring-iri-blue/40",
+                "focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40",
                 a.enabled
-                  ? "bg-sage/15 border-sage/30 text-sage hover:bg-sage/20"
-                  : "bg-coal-500/40 border-coal-400 text-coal-200 hover:text-coal-50",
+                  ? "bg-[color:var(--color-g-green-bg)] border-transparent text-[color:var(--color-g-green)] hover:brightness-95"
+                  : "bg-[color:var(--color-g-canvas-2)] border-[color:var(--color-g-line)] text-[color:var(--color-g-ink-2)] hover:text-[color:var(--color-g-ink)]",
               )}
               title={a.enabled ? "Disable agent" : "Enable agent"}
             >
@@ -182,8 +182,8 @@ export default function AgentsTab({ tenantId }: Props) {
       <div className="grid grid-cols-[3fr_2fr] gap-5">
         <section>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-[13px] font-semibold text-coal-50">Installed</h2>
-            <span className="text-[11.5px] text-coal-200">
+            <h2 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">Installed</h2>
+            <span className="text-[12px] text-[color:var(--color-g-ink-2)]">
               {installedQ.isLoading ? "loading…" : `${installedQ.data?.agents.length ?? 0} installed`}
             </span>
           </div>
@@ -206,11 +206,11 @@ export default function AgentsTab({ tenantId }: Props) {
 
         <section>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-[13px] font-semibold text-coal-50">Marketplace</h2>
+            <h2 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">Marketplace</h2>
             <select
               value={verticalFilter ?? ""}
               onChange={(e) => setVerticalFilter(e.target.value || null)}
-              className="h-8 px-2 rounded-md border border-coal-500 bg-coal-600/60 text-[12.5px] text-coal-50 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+              className="h-9 px-2.5 rounded-lg border border-[color:var(--color-g-line)] bg-white text-[13px] text-[color:var(--color-g-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40"
               aria-label="Filter by vertical"
             >
               <option value="">All verticals</option>
@@ -221,7 +221,7 @@ export default function AgentsTab({ tenantId }: Props) {
           </div>
           <ul className="space-y-2">
             {marketQ.isLoading && (
-              <li className="h-20 rounded bg-coal-500 animate-pulse-soft" />
+              <li className="h-20 rounded-xl bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
             )}
             {!marketQ.isLoading && marketQ.data?.agents.length === 0 && (
               <EmptyState
@@ -262,31 +262,31 @@ export default function AgentsTab({ tenantId }: Props) {
               />
               <DrawerBody className="space-y-4">
                 {market && (
-                  <p className="text-[13px] text-coal-100">{market.description}</p>
+                  <p className="text-[13px] text-[color:var(--color-g-ink)]">{market.description}</p>
                 )}
                 <section>
-                  <h3 className="text-[11px] uppercase tracking-wide text-coal-200 mb-1.5">Tools</h3>
+                  <h3 className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] mb-1.5">Tools</h3>
                   <div className="flex flex-wrap gap-1.5">
                     {(market?.tools ?? []).map((t) => (
                       <code
                         key={t}
-                        className="text-[11px] font-mono px-2 py-0.5 rounded bg-coal-500/40 text-coal-50 border border-coal-500"
+                        className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[color:var(--color-g-canvas-2)] text-[color:var(--color-g-ink)] border border-[color:var(--color-g-line)]"
                       >
                         {t}
                       </code>
                     ))}
                     {(!market || market.tools.length === 0) && (
-                      <span className="text-[12px] text-coal-200">(none — one-shot skill)</span>
+                      <span className="text-[12px] text-[color:var(--color-g-ink-2)]">(none — one-shot skill)</span>
                     )}
                   </div>
                 </section>
                 <section>
-                  <h3 className="text-[11px] uppercase tracking-wide text-coal-200 mb-1.5">Config</h3>
-                  <pre className="rounded border border-coal-500 bg-coal-700/60 p-2.5 font-mono text-[11.5px] text-coal-50 whitespace-pre-wrap break-all">
+                  <h3 className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] mb-1.5">Config</h3>
+                  <pre className="rounded-lg border border-[color:var(--color-g-line)] bg-[color:var(--color-g-canvas)] p-2.5 font-mono text-[11.5px] text-[color:var(--color-g-ink)] whitespace-pre-wrap break-all">
                     {JSON.stringify(a.config, null, 2) || "{}"}
                   </pre>
                 </section>
-                <section className="text-[12.5px] text-coal-200">
+                <section className="text-[12.5px] text-[color:var(--color-g-ink-2)]">
                   Installed {absoluteFromSeconds(a.installed_at)} · {a.conversation_count} conversations · last used {a.last_used_at ? relativeFromSeconds(a.last_used_at) : "never"}.
                 </section>
               </DrawerBody>
@@ -451,28 +451,28 @@ function MarketplaceCard({
   return (
     <li
       className={cn(
-        "rounded-lg border p-3 transition-colors",
+        "rounded-xl border p-4 transition-shadow",
         comingSoon
-          ? "border-white/5 bg-[color:var(--color-elev-1)] opacity-80"
-          : "border-white/5 bg-[color:var(--color-elev-2)] hover:bg-[color:var(--color-elev-3)]",
+          ? "border-[color:var(--color-g-line)] bg-[color:var(--color-g-canvas)] opacity-90"
+          : "border-[color:var(--color-g-line)] bg-white hover:shadow-[var(--shadow-g-1)]",
       )}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="size-5 rounded bg-iri-violet/20 text-iri-violet grid place-items-center">
-              <Bot className="size-3" />
+            <span className="size-6 rounded-lg bg-[color:var(--color-g-blue-tint)] text-[color:var(--color-g-blue)] grid place-items-center">
+              <Bot className="size-3.5" />
             </span>
-            <span className="text-[13px] font-semibold text-coal-50">{m.display_name}</span>
-            <code className="font-mono text-[10.5px] text-coal-200">{m.slug}</code>
+            <span className="text-[14px] font-medium text-[color:var(--color-g-ink)]">{m.display_name}</span>
+            <code className="font-mono text-[10.5px] text-[color:var(--color-g-ink-2)]">{m.slug}</code>
           </div>
-          <p className="mt-1 text-[12px] text-coal-100 leading-snug">{m.description}</p>
+          <p className="mt-1.5 text-[12.5px] text-[color:var(--color-g-ink-2)] leading-snug">{m.description}</p>
           {m.tools.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
+            <div className="mt-2 flex flex-wrap gap-1">
               {m.tools.map((t) => (
                 <code
                   key={t}
-                  className="text-[10.5px] font-mono px-1.5 py-0.5 rounded bg-coal-500/40 text-coal-200"
+                  className="text-[10.5px] font-mono px-1.5 py-0.5 rounded-md bg-[color:var(--color-g-canvas-2)] text-[color:var(--color-g-ink-2)]"
                 >
                   {t}
                 </code>
@@ -488,7 +488,7 @@ function MarketplaceCard({
             </Badge>
           ) : comingSoon ? (
             <span
-              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-[12px] font-medium text-coal-200 bg-coal-500/40 ring-1 ring-inset ring-white/5"
+              className="inline-flex items-center gap-1 h-9 px-3 rounded-lg text-[12px] font-medium text-[color:var(--color-g-ink-2)] bg-[color:var(--color-g-canvas-2)]"
               title="This agent isn't available to install yet."
             >
               <Clock className="size-3.5" />
@@ -504,7 +504,7 @@ function MarketplaceCard({
       </div>
 
       {error && !installed && (
-        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-rust">
+        <p className="mt-2 flex items-start gap-1.5 text-[12px] text-[color:var(--color-g-red)]">
           <AlertCircle className="size-3.5 shrink-0 mt-px" />
           <span className="min-w-0">
             {error}{" "}
