@@ -55,3 +55,7 @@ export function useCreateTenant() {
 export function useInstallFirstAgent() {
   return useMutation({ mutationFn: api.installFirstAgent });
 }
+
+export function useSaveOnboardLocation() {
+  return useMutation({ mutationFn: api.saveOnboardLocation });
+}

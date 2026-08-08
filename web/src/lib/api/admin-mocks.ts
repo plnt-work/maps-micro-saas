@@ -19,6 +19,8 @@ import type {
   Booking,
   BookingsQuery,
   BookingsResponse,
+  Business,
+  ConfigSchema,
   InstalledAgent,
   InstalledAgentsResponse,
   MarketplaceAgent,
@@ -113,68 +115,39 @@ const SESSIONS_STORE: SessionRow[] = (() => {
   return out.sort((a, b) => b.last_message_at - a.last_message_at);
 })();
 
-/* ─── canned transcripts ────────────────────────────────────────── */
+/* ─── canned transcripts (Phase-1 {role,text,ts} shape) ─────────── */
+function bizNameOf(sess: SessionRow): string {
+  return sess.business_id
+    ? (SAMPLE_BUSINESSES.find((b) => b.place_id === sess.business_id)?.display_name ?? sess.business_id)
+    : "our place";
+}
+
 function makeTranscript(sess: SessionRow): TranscriptEntry[] {
   const out: TranscriptEntry[] = [];
   const start = sess.started_at;
-  const bizName = sess.business_id
-    ? (SAMPLE_BUSINESSES.find((b) => b.place_id === sess.business_id)?.display_name ?? sess.business_id)
-    : "a place";
-  out.push({
-    seq: 1,
-    role: "user",
-    content: { text: `table for two at ${bizName} tonight at 8pm` },
-    at: start,
-  });
-  out.push({
-    seq: 2,
-    role: "system",
-    content: { note: `Looking up ${bizName}…` },
-    at: start + 1,
-  });
-  out.push({
-    seq: 3,
-    role: "resolve_business",
-    content: { best_match: { name: bizName, address: "Colaba, Mumbai" } },
-    at: start + 2,
-  });
-  out.push({
-    seq: 4,
-    role: "system",
-    content: { note: `Checking availability at ${bizName}…` },
-    at: start + 3,
-  });
+  const bizName = bizNameOf(sess);
   const slotIso = new Date((start + 4 * HOUR) * 1000).toISOString();
+  out.push({ role: "user", text: `table for two at ${bizName} tonight at 8pm`, ts: start });
+  out.push({ role: "system", text: `Looking up ${bizName}…`, ts: start + 1 });
+  out.push({ role: "system", text: `Checking availability at ${bizName}…`, ts: start + 3 });
   out.push({
-    seq: 5,
-    role: "check_availability",
-    content: { slots: [slotIso] },
-    at: start + 5,
-  });
-  out.push({
-    seq: 6,
-    role: "say",
-    content: {
-      say: `${bizName} has a table for two at 8pm tonight. Want me to confirm?`,
-      action: { kind: "offer_slots", slots: [slotIso], business_name: bizName },
-    },
-    at: start + 6,
+    role: "agent",
+    text: `${bizName} has a table for two at 8pm tonight. Want me to confirm?`,
+    ts: start + 6,
+    action: { kind: "offer_slots", slots: [slotIso], business_name: bizName },
   });
   if (sess.message_count >= 8) {
-    out.push({ seq: 7, role: "user", content: { text: "yes book it" }, at: start + 14 });
+    out.push({ role: "user", text: "yes book it", ts: start + 14 });
     out.push({
-      seq: 8,
-      role: "say",
-      content: {
-        say: `Done — your table at ${bizName} is held for 8pm.`,
-        action: {
-          kind: "booking_confirmed",
-          business_name: bizName,
-          slot: slotIso,
-          booking_id: `bkg_${1000 + (sess.message_count % 50)}`,
-        },
+      role: "agent",
+      text: `Done — your table at ${bizName} is held for 8pm.`,
+      ts: start + 22,
+      action: {
+        kind: "booking_confirmed",
+        business_name: bizName,
+        slot: slotIso,
+        booking_id: `bkg_${1000 + (sess.message_count % 50)}`,
       },
-      at: start + 22,
     });
   }
   return out;
@@ -189,6 +162,37 @@ const INSTALLED: InstalledAgent[] = AGENTS.slice(0, 4).map((a, i) => ({
   last_used_at: MOCK_NOW - (1 + i * 3) * HOUR,
   conversation_count: 12 + i * 7,
 }));
+
+/** Per-slug config schemas mirroring the Phase-1 skill.toml contract:
+ *  field → {type,label,default}. Exercises every field type the forms
+ *  render (number / text / time-range / list-of-objects). */
+const CONFIG_SCHEMAS: Record<string, ConfigSchema> = {
+  reservations: {
+    party_min: { type: "number", label: "Minimum party size", default: 1 },
+    party_max: { type: "number", label: "Maximum party size", default: 8 },
+    turn_minutes: { type: "number", label: "Table turn (minutes)", default: 90 },
+    open_hours: { type: "time-range", label: "Opening hours" },
+  },
+  appointments: {
+    services: {
+      type: "list",
+      label: "Services",
+      item: [
+        { key: "name", type: "text", label: "Service" },
+        { key: "duration_min", type: "number", label: "Duration (min)" },
+      ],
+    },
+    stylists: {
+      type: "list",
+      label: "Stylists",
+      item: [{ key: "name", type: "text", label: "Name" }],
+    },
+    open_hours: { type: "time-range", label: "Opening hours" },
+  },
+  concierge: {
+    greeting: { type: "text", label: "Custom greeting", default: "" },
+  },
+};
 
 const MARKETPLACE_AGENTS: MarketplaceAgent[] = AGENTS.map((a) => ({
   slug: a.slug,
@@ -205,6 +209,7 @@ const MARKETPLACE_AGENTS: MarketplaceAgent[] = AGENTS.map((a) => ({
     confirm_before_mutation: true,
     max_steps: 1,
   },
+  config_schema: CONFIG_SCHEMAS[a.slug],
 }));
 
 /* ─── delay helper to mimic network feel ────────────────────────── */
@@ -237,8 +242,8 @@ export async function mockListSessions(
 
 export async function mockGetTranscript(_tid: string, sessionId: string): Promise<TranscriptResponse> {
   const sess = SESSIONS_STORE.find((s) => s.session_id === sessionId);
-  if (!sess) return delay({ transcript: [] });
-  return delay({ transcript: makeTranscript(sess) });
+  if (!sess) return delay({ business: null, transcript: [] });
+  return delay({ business: { name: bizNameOf(sess) }, transcript: makeTranscript(sess) });
 }
 
 export async function mockListUsers(_tid: string): Promise<UsersResponse> {
@@ -279,16 +284,24 @@ export async function mockListInstalledAgents(_tid: string): Promise<InstalledAg
   return delay({ agents: INSTALLED.slice() });
 }
 
-export async function mockInstallAgent(_tid: string, slug: string): Promise<InstalledAgent> {
+export async function mockInstallAgent(
+  _tid: string,
+  slug: string,
+  config?: Record<string, unknown>,
+): Promise<InstalledAgent> {
   const existing = INSTALLED.find((a) => a.slug === slug);
   if (existing) {
     existing.enabled = true;
+    if (config) existing.config = { ...existing.config, ...config };
     return delay(existing, 350);
   }
   const fresh: InstalledAgent = {
     slug,
     enabled: true,
-    config: { ...(MARKETPLACE_AGENTS.find((m) => m.slug === slug)?.default_config ?? {}) },
+    config: {
+      ...(MARKETPLACE_AGENTS.find((m) => m.slug === slug)?.default_config ?? {}),
+      ...(config ?? {}),
+    },
     installed_at: MOCK_NOW,
     last_used_at: null,
     conversation_count: 0,
@@ -313,6 +326,28 @@ export async function mockUninstallAgent(_tid: string, slug: string): Promise<vo
   const idx = INSTALLED.findIndex((a) => a.slug === slug);
   if (idx >= 0) INSTALLED.splice(idx, 1);
   return delay(undefined, 200);
+}
+
+/* ─── business (location) — mutable in-memory row ───────────────── */
+const BUSINESS: Business = {
+  name: SAMPLE_BUSINESSES[0]?.display_name ?? "Sample Business",
+  address: "Colaba, Mumbai",
+  lat: SAMPLE_BUSINESSES[0]?.lat ?? 18.9067,
+  lng: SAMPLE_BUSINESSES[0]?.lng ?? 72.8147,
+};
+
+export async function mockGetBusiness(_tid: string): Promise<Business> {
+  return delay({ ...BUSINESS });
+}
+
+export async function mockPatchBusiness(
+  _tid: string,
+  body: { lat?: number; lng?: number; address?: string },
+): Promise<Business> {
+  if (body.lat !== undefined) BUSINESS.lat = body.lat;
+  if (body.lng !== undefined) BUSINESS.lng = body.lng;
+  if (body.address !== undefined) BUSINESS.address = body.address;
+  return delay({ ...BUSINESS }, 250);
 }
 
 /* ─── notifications derived from confirmed/cancelled bookings ───── */

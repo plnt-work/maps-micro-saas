@@ -16,7 +16,6 @@ import {
   Drawer, DrawerBody, DrawerContent, DrawerHeader,
 } from "@/components/ui/Drawer";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Badge } from "@/components/ui/Badge";
 import { Combobox, type ComboboxItem } from "@/components/ui/Combobox";
 import { MessageSquareText } from "lucide-react";
 
@@ -26,6 +25,7 @@ import PageHeader from "../PageHeader";
 import {
   absoluteFromSeconds, businessNameOf, relativeFromSeconds, truncate,
 } from "@/lib/format";
+import { cn } from "@/lib/cn";
 
 import type { ColumnDef } from "@tanstack/react-table";
 import type { SessionRow, TranscriptEntry } from "@/lib/api/admin-v2";
@@ -161,12 +161,17 @@ function TranscriptDrawer({
   const { data, isLoading } = useTranscript(tenantId, sessionId);
   const entries = data?.transcript ?? [];
   const first = entries[0];
+  const businessName = data?.business?.name ?? null;
 
   return (
     <DrawerContent size="xl">
       <DrawerHeader
-        title={sessionId}
-        subtitle={first ? `${entries.length} events · started ${absoluteFromSeconds(first.at)}` : "Loading transcript…"}
+        title={businessName ?? sessionId}
+        subtitle={
+          first
+            ? `${entries.length} message${entries.length === 1 ? "" : "s"} · started ${absoluteFromSeconds(first.ts)} · ${sessionId}`
+            : "Loading transcript…"
+        }
       />
       <DrawerBody>
         {isLoading ? (
@@ -183,8 +188,8 @@ function TranscriptDrawer({
           />
         ) : (
           <ol className="space-y-3 text-[12.5px]">
-            {entries.map((e) => (
-              <TranscriptRow key={e.seq} entry={e} />
+            {entries.map((e, i) => (
+              <TranscriptBubble key={i} entry={e} />
             ))}
           </ol>
         )}
@@ -193,44 +198,47 @@ function TranscriptDrawer({
   );
 }
 
-function TranscriptRow({ entry }: { entry: TranscriptEntry }) {
-  const tone =
-    entry.role === "user" ? "neutral"
-    : entry.role === "say" ? "info"
-    : entry.role === "system" ? "warn"
-    : "coal";
-
-  let body: string;
-  if (entry.role === "user") {
-    body = String((entry.content as { text?: unknown }).text ?? "");
-  } else if (entry.role === "say") {
-    body = String((entry.content as { say?: unknown }).say ?? "");
-  } else if (entry.role === "system") {
-    body = String((entry.content as { note?: unknown }).note ?? "");
-  } else {
-    body = truncate(JSON.stringify(entry.content), 240);
+/**
+ * One conversation bubble. Roles:
+ *   user   → right-aligned, blue-tinted (the customer)
+ *   agent  → left-aligned, neutral card (the synthesizer's reply)
+ *   system → centred faint italic status line
+ * Any inline action payload (offer_slots / booking_confirmed / …) renders
+ * as a compact chip under the agent bubble.
+ */
+function TranscriptBubble({ entry }: { entry: TranscriptEntry }) {
+  if (entry.role === "system") {
+    return (
+      <li className="flex justify-center">
+        <span className="text-[11.5px] italic text-coal-300">{entry.text}</span>
+      </li>
+    );
   }
 
-  const action = (entry.content as { action?: Record<string, unknown> | null }).action ?? entry.action ?? null;
+  const isUser = entry.role === "user";
+  const action = entry.action ?? null;
 
   return (
-    <li className="rounded-md border border-coal-500 bg-coal-700/60 p-3">
-      <div className="flex items-center justify-between gap-3 mb-1">
-        <div className="flex items-center gap-2">
-          <Badge tone={tone}>{entry.role}</Badge>
-          <span className="font-mono text-[10.5px] text-coal-200">seq {entry.seq}</span>
-        </div>
-        <span className="text-[11px] text-coal-200">{absoluteFromSeconds(entry.at)}</span>
+    <li className={cn("flex flex-col", isUser ? "items-end" : "items-start")}>
+      <div
+        className={cn(
+          "max-w-[80%] rounded-lg px-3 py-2 whitespace-pre-wrap break-words",
+          isUser
+            ? "bg-iri-blue/15 border border-iri-blue/30 text-coal-50"
+            : "bg-coal-700/60 border border-coal-500 text-coal-50",
+        )}
+      >
+        {entry.text}
       </div>
-      <div className="text-coal-50 whitespace-pre-wrap break-words">{body}</div>
       {action && (
-        <div className="mt-2 rounded border border-iri-blue/30 bg-iri-blue/10 p-2 text-[11px] text-coal-100">
-          <div className="text-[10.5px] uppercase tracking-wide text-iri-blue font-medium mb-0.5">
-            action · {String((action as { kind?: unknown }).kind ?? "?")}
-          </div>
-          <pre className="font-mono whitespace-pre-wrap break-all">{JSON.stringify(action, null, 2)}</pre>
+        <div className="mt-1 max-w-[80%] rounded border border-iri-blue/30 bg-iri-blue/10 px-2 py-1 text-[11px] text-coal-100">
+          <span className="text-[10.5px] uppercase tracking-wide text-iri-blue font-medium">
+            {String((action as { kind?: unknown }).kind ?? "action")}
+          </span>
+          {truncate(JSON.stringify(action), 160)}
         </div>
       )}
+      <span className="mt-0.5 text-[10.5px] text-coal-300">{absoluteFromSeconds(entry.ts)}</span>
     </li>
   );
 }

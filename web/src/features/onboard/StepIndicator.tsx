@@ -6,7 +6,8 @@ const LABELS: Record<StepKey, string> = {
   signin: "Sign in",
   claim: "Your business",
   slug: "Your link",
-  install: "First agent",
+  location: "Location",
+  install: "Agents",
   menu: "Menu",
   done: "Share",
 };

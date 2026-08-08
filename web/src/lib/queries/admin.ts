@@ -42,6 +42,8 @@ const src = LIVE_MODE
       install: live.installAgent,
       patch: live.patchAgent,
       uninstall: live.uninstallAgent,
+      business: live.getBusiness,
+      patchBusiness: live.patchBusiness,
       notifications: live.listNotifications,
       markRead: live.markNotificationsRead,
       // No live overview KPI endpoint yet — when the backend ships it,
@@ -59,6 +61,8 @@ const src = LIVE_MODE
       install: mock.mockInstallAgent,
       patch: mock.mockPatchAgent,
       uninstall: mock.mockUninstallAgent,
+      business: mock.mockGetBusiness,
+      patchBusiness: mock.mockPatchBusiness,
       notifications: mock.mockListNotifications,
       markRead: mock.mockMarkNotificationsRead,
       overview: mockOverviewKpis,
@@ -203,7 +207,10 @@ export function useInstalledAgents(tenantId: string | null) {
 export function useInstallAgent(tenantId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (slug: string) => src.install(tenantId!, slug),
+    mutationFn: (arg: string | { slug: string; config?: Record<string, unknown> }) => {
+      const { slug, config } = typeof arg === "string" ? { slug: arg, config: undefined } : arg;
+      return src.install(tenantId!, slug, config);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["installed-agents", tenantId] });
     },
@@ -227,6 +234,29 @@ export function useUninstallAgent(tenantId: string | null) {
     mutationFn: (slug: string) => src.uninstall(tenantId!, slug),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["installed-agents", tenantId] });
+    },
+  });
+}
+
+/* ─── Business (location + address) ─────────────────────────────── */
+
+export function useBusiness(tenantId: string | null) {
+  return useQuery<live.Business>({
+    queryKey: ["business", tenantId],
+    queryFn: () => src.business(tenantId!),
+    enabled: !!tenantId,
+    staleTime: STALE.med,
+    retry: false,
+  });
+}
+
+export function usePatchBusiness(tenantId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { lat?: number; lng?: number; address?: string }) =>
+      src.patchBusiness(tenantId!, body),
+    onSuccess: (updated) => {
+      qc.setQueryData(["business", tenantId], updated);
     },
   });
 }
