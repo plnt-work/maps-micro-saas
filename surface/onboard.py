@@ -43,6 +43,8 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,40}$")
 RESERVED_SLUGS = {"demo", "admin", "api", "www", "docs", "console"}
 DEFAULT_AGENT_SLUG = "booking-restaurant"
 
+GOOGLE_GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+
 # Server-side OAuth state → issue timestamp. Single-process TTL dict; a
 # multi-instance deploy needs signed state instead.
 _STATES: dict[str, float] = {}
@@ -211,6 +213,32 @@ def claim_business(
     return {"slug": slug, "available": True}
 
 
+# ─────────────────────────────────────────────────────────── geocoding
+
+
+def _places_key() -> str:
+    return os.environ.get("PLNT_CLOUD_PLACES_KEY") or os.environ.get("PLNT_CLOUD_API_KEY", "")
+
+
+def _geocode(address: str) -> tuple[float, float] | None:
+    """Address → (lat, lng) via Google Geocoding API. Module-level so tests
+    can monkeypatch. Returns None on any failure (no key, 403, empty)."""
+    key = _places_key()
+    if not key or not address.strip():
+        return None
+    with httpx.Client(timeout=10.0) as client:
+        r = client.get(GOOGLE_GEOCODE_URL, params={"address": address, "key": key})
+    r.raise_for_status()
+    results = r.json().get("results") or []
+    if not results:
+        return None
+    loc = results[0].get("geometry", {}).get("location", {})
+    lat, lng = loc.get("lat"), loc.get("lng")
+    if lat is None or lng is None:
+        return None
+    return float(lat), float(lng)
+
+
 # ─────────────────────────────────────────────────────────── tenant creation
 
 
@@ -237,17 +265,54 @@ def create_tenant(
     if (cloud_home() / "tenants" / slug).exists():
         raise HTTPException(409, f"tenant {slug!r} already exists")
 
+    lat, lng = body.lat, body.lng
+    if lat is None or lng is None:
+        # Geocode-graceful-null: geocode failures (no key, 403, quota) leave
+        # coords null — the frontend has a manual pin to fall back on.
+        try:
+            geocoded = _geocode(body.address)
+        except httpx.HTTPError:
+            geocoded = None
+        if geocoded is not None:
+            lat, lng = geocoded
+
     _, api_key = provision_tenant_record(slug, display_name=body.name, extra={
         "owner_email": email,
         "business": {
             "place_id": body.place_id,
             "name": body.name,
             "address": body.address,
-            "lat": body.lat,
-            "lng": body.lng,
+            "lat": lat,
+            "lng": lng,
         },
     })
     return {"tenant_id": slug, "api_key": api_key}
+
+
+# ─────────────────────────────────────────────────────────── location
+
+
+class LocationRequest(BaseModel):
+    tenant_id: str
+    lat: float
+    lng: float
+
+
+@router.post("/location")
+def save_location(
+    body: LocationRequest, email: str = Depends(require_onboard_session),
+) -> dict[str, Any]:
+    """Manual-pin coords saved during onboarding, before full setup. Owner-gated."""
+    from surface.admin import _load_meta, _save_meta
+
+    require_owned(body.tenant_id, email)
+    meta = _load_meta(body.tenant_id) or {}
+    business = dict(meta.get("business") or {})
+    business["lat"] = body.lat
+    business["lng"] = body.lng
+    meta["business"] = business
+    _save_meta(body.tenant_id, meta)
+    return business
 
 
 # ─────────────────────────────────────────────────────────── agent install

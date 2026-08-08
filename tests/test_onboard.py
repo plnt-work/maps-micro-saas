@@ -216,6 +216,130 @@ def test_create_writes_owner_and_business(client, monkeypatch):
     assert meta["api_key_hash"] and "api_key" not in meta
 
 
+def test_create_geocodes_when_coords_null(client, monkeypatch):
+    import json
+    from surface import onboard
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+    monkeypatch.setattr(onboard, "_geocode", lambda address: (19.07, 72.87))
+    r = c.post("/v1/onboard/create", json={
+        "slug": "geo", "place_id": "manual:1", "name": "Geo Cafe",
+        "address": "Bandra, Mumbai",
+    })
+    assert r.status_code == 201
+    meta = json.loads((tmp_path / "tenants" / "geo" / "tenant.json").read_text())
+    assert meta["business"]["lat"] == 19.07
+    assert meta["business"]["lng"] == 72.87
+
+
+def test_create_leaves_null_on_geocode_failure(client, monkeypatch):
+    import json
+
+    import httpx
+    from surface import onboard
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+
+    def _boom(address):
+        raise httpx.HTTPStatusError("403", request=None, response=None)
+
+    monkeypatch.setattr(onboard, "_geocode", _boom)
+    r = c.post("/v1/onboard/create", json={
+        "slug": "nogeo", "place_id": "manual:1", "name": "No Geo",
+        "address": "Nowhere",
+    })
+    assert r.status_code == 201
+    meta = json.loads((tmp_path / "tenants" / "nogeo" / "tenant.json").read_text())
+    assert meta["business"]["lat"] is None
+    assert meta["business"]["lng"] is None
+
+
+def test_create_skips_geocode_when_coords_present(client, monkeypatch):
+    import json
+    from surface import onboard
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+
+    def _fail(address):  # must never be called
+        raise AssertionError("geocode should not run when coords are provided")
+
+    monkeypatch.setattr(onboard, "_geocode", _fail)
+    _create_tenant(c)  # supplies lat/lng
+    meta = json.loads((tmp_path / "tenants" / "bakasur" / "tenant.json").read_text())
+    assert meta["business"]["lat"] == 18.55
+
+
+def test_save_location_updates_business(client, monkeypatch):
+    import json
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+    _create_tenant(c, slug="pinme", name="Pin Me")
+    r = c.post("/v1/onboard/location", json={
+        "tenant_id": "pinme", "lat": 12.34, "lng": 56.78,
+    })
+    assert r.status_code == 200
+    assert r.json()["lat"] == 12.34 and r.json()["lng"] == 56.78
+    meta = json.loads((tmp_path / "tenants" / "pinme" / "tenant.json").read_text())
+    assert meta["business"]["lat"] == 12.34
+
+
+def test_geocode_parses_google_response(client, monkeypatch):
+    """_geocode via a monkeypatched httpx client returns parsed coords."""
+    from surface import onboard
+
+    class _Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"results": [{"geometry": {"location": {"lat": 40.7, "lng": -74.0}}}]}
+
+    class _Client:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, params=None):
+            return _Resp()
+
+    monkeypatch.setenv("PLNT_CLOUD_PLACES_KEY", "k")
+    monkeypatch.setattr(onboard.httpx, "Client", _Client)
+    assert onboard._geocode("Times Square, NYC") == (40.7, -74.0)
+
+
+def test_geocode_no_key_returns_none(client, monkeypatch):
+    from surface import onboard
+
+    monkeypatch.delenv("PLNT_CLOUD_PLACES_KEY", raising=False)
+    monkeypatch.delenv("PLNT_CLOUD_API_KEY", raising=False)
+    assert onboard._geocode("anywhere") is None
+
+
+def test_save_location_foreign_tenant_403(client, monkeypatch):
+    import json
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+    other = tmp_path / "tenants" / "not-mine"
+    other.mkdir(parents=True)
+    (other / "tenant.json").write_text(json.dumps({
+        "tenant_id": "not-mine", "owner_email": "someone@else.com",
+    }))
+    r = c.post("/v1/onboard/location", json={
+        "tenant_id": "not-mine", "lat": 1.0, "lng": 2.0,
+    })
+    assert r.status_code == 403
+
+
 def test_create_rejects_invalid_reserved_duplicate(client, monkeypatch):
     c, _ = client
     _login(c, monkeypatch)
