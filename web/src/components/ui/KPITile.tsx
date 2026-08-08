@@ -34,22 +34,22 @@ export function KPITile({
       type={isButton ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "rounded-xl border border-white/5 bg-[color:var(--color-elev-2)] p-4 text-left",
-        "shadow-[var(--shadow-coal-sm)] transition-[background-color,box-shadow,transform]",
+        "rounded-xl border border-[color:var(--color-g-line)] bg-white p-5 text-left",
+        "transition-[box-shadow,transform]",
         isButton &&
-          "hover:bg-[color:var(--color-elev-3)] hover:shadow-[var(--shadow-coal-md)] active:scale-[0.995] " +
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iri-violet/40",
+          "hover:shadow-[var(--shadow-g-1)] active:scale-[0.995] " +
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40",
         className,
       )}
     >
-      <div className="text-[10.5px] uppercase tracking-wide text-coal-200 font-medium">
+      <div className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] font-medium">
         {label}
       </div>
-      <div className="mt-1.5 text-[26px] leading-none font-semibold text-coal-50 font-mono">
-        {loading ? <span className="inline-block h-6 w-16 rounded bg-coal-500 animate-pulse-soft" /> : value}
+      <div className="mt-2 text-[32px] leading-none font-normal text-[color:var(--color-g-ink)] tabular-nums">
+        {loading ? <span className="inline-block h-7 w-16 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" /> : value}
       </div>
       {(hint || delta !== undefined) && (
-        <div className="mt-2 flex items-center gap-2 text-[11px] text-coal-200">
+        <div className="mt-2.5 flex items-center gap-2 text-[12px] text-[color:var(--color-g-ink-2)]">
           {delta !== undefined && <DeltaPill delta={delta} window={deltaWindow} />}
           {hint && <span className="truncate">{hint}</span>}
         </div>

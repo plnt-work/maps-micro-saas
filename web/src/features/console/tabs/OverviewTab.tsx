@@ -108,13 +108,13 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
       </section>
 
       <section className="grid grid-cols-[1fr_1.5fr] gap-3">
-        <div className="rounded-xl border border-white/5 bg-[color:var(--color-elev-2)] shadow-[var(--shadow-coal-sm)] p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-[13px] font-semibold text-coal-50">Bookings by status</h3>
+        <div className="rounded-xl border border-[color:var(--color-g-line)] bg-white shadow-[var(--shadow-g-1)] p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">Bookings by status</h3>
             <button
               type="button"
               onClick={() => onNavigate("reservations")}
-              className="text-[11.5px] text-iri-blue hover:underline inline-flex items-center gap-0.5"
+              className="text-[13px] text-[color:var(--color-g-blue)] hover:underline inline-flex items-center gap-0.5 font-medium"
             >
               View all <ArrowRight className="size-3" />
             </button>
@@ -122,13 +122,13 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
           <BookingsBar data={data?.bookings_by_status} loading={isLoading} />
         </div>
 
-        <div className="rounded-xl border border-white/5 bg-[color:var(--color-elev-2)] shadow-[var(--shadow-coal-sm)] p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-[13px] font-semibold text-coal-50">Recent activity</h3>
+        <div className="rounded-xl border border-[color:var(--color-g-line)] bg-white shadow-[var(--shadow-g-1)] p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">Recent activity</h3>
             <button
               type="button"
               onClick={() => onNavigate("conversations")}
-              className="text-[11.5px] text-iri-blue hover:underline inline-flex items-center gap-0.5"
+              className="text-[13px] text-[color:var(--color-g-blue)] hover:underline inline-flex items-center gap-0.5 font-medium"
             >
               View all <ArrowRight className="size-3" />
             </button>
@@ -158,7 +158,7 @@ function BookingsBar({
   loading?: boolean;
 }) {
   if (loading || !data) {
-    return <div className="h-24 rounded bg-coal-500 animate-pulse-soft" />;
+    return <div className="h-24 rounded-lg bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />;
   }
   const STATUSES: Array<{ key: string; tone: "ok" | "warn" | "danger" | "neutral"; label: string }> = [
     { key: "confirmed", tone: "ok", label: "Confirmed" },
@@ -173,14 +173,14 @@ function BookingsBar({
         const v = data[s.key] ?? 0;
         const pct = (v / max) * 100;
         const barColor =
-          s.tone === "ok" ? "bg-sage"
-          : s.tone === "warn" ? "bg-amber"
-          : s.tone === "danger" ? "bg-rust"
-          : "bg-coal-400";
+          s.tone === "ok" ? "bg-[color:var(--color-g-green)]"
+          : s.tone === "warn" ? "bg-[color:var(--color-g-amber)]"
+          : s.tone === "danger" ? "bg-[color:var(--color-g-red)]"
+          : "bg-[color:var(--color-g-ink-3)]";
         return (
           <li key={s.key} className="flex items-center gap-3">
-            <div className="w-24 text-[12px] text-coal-200">{s.label}</div>
-            <div className="flex-1 h-2 rounded-full bg-coal-500 overflow-hidden">
+            <div className="w-24 text-[12px] text-[color:var(--color-g-ink-2)]">{s.label}</div>
+            <div className="flex-1 h-2 rounded-full bg-[color:var(--color-g-canvas-2)] overflow-hidden">
               <div className={`${barColor} h-full`} style={{ width: `${pct}%` }} />
             </div>
             <div className="w-10 text-right">

@@ -125,11 +125,11 @@ export default function ReservationsTab({ tenantId }: Props) {
                 type="button"
                 onClick={() => setStatusFilter(s.id)}
                 className={cn(
-                  "h-8 px-3 rounded-full text-[12.5px] font-medium border transition-colors outline-none",
-                  "focus-visible:ring-2 focus-visible:ring-iri-blue/40",
+                  "h-9 px-4 rounded-full text-[13px] font-medium border transition-colors outline-none",
+                  "focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40",
                   active
-                    ? "bg-iri-blue/20 border-iri-blue/60 text-iri-blue"
-                    : "bg-transparent border-coal-500 text-coal-200 hover:text-coal-50",
+                    ? "bg-[color:var(--color-g-blue-tint)] border-transparent text-[color:var(--color-g-blue)]"
+                    : "bg-white border-[color:var(--color-g-line)] text-[color:var(--color-g-ink-2)] hover:bg-[color:var(--color-g-canvas)] hover:text-[color:var(--color-g-ink)]",
                 )}
               >
                 {s.label}
@@ -148,7 +148,7 @@ export default function ReservationsTab({ tenantId }: Props) {
           ariaLabel="Filter by user"
         />
 
-        <div className="ml-auto text-[12px] text-coal-200">
+        <div className="ml-auto text-[12px] text-[color:var(--color-g-ink-2)]">
           {isLoading ? "loading…" : `${data?.bookings.length ?? 0} of ${data?.total ?? 0}`}
         </div>
       </div>
@@ -187,8 +187,8 @@ export default function ReservationsTab({ tenantId }: Props) {
                 <Row label="Created" value={`${absoluteFromSeconds(selected.created_at)} · ${relativeFromSeconds(selected.created_at)}`} />
               </dl>
 
-              <div className="mt-6 rounded-md border border-coal-500 bg-coal-700/60 p-3 text-[12px] text-coal-200">
-                <div className="text-coal-50 font-medium mb-1.5">Raw JSON</div>
+              <div className="mt-6 rounded-lg border border-[color:var(--color-g-line)] bg-[color:var(--color-g-canvas)] p-3 text-[12px] text-[color:var(--color-g-ink-2)]">
+                <div className="text-[color:var(--color-g-ink)] font-medium mb-1.5">Raw JSON</div>
                 <pre className="font-mono text-[11px] whitespace-pre-wrap break-all">
                   {JSON.stringify(selected, null, 2)}
                 </pre>

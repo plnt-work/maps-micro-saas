@@ -132,7 +132,7 @@ function UserDrawer({
           ) : (
             <ul className="space-y-2">
               {(data?.bookings ?? []).map((b) => (
-                <li key={b.booking_id} className="rounded-md border border-coal-500 bg-coal-700/60 p-3 text-[12.5px]">
+                <li key={b.booking_id} className="rounded-lg border border-[color:var(--color-g-line)] bg-white p-3 text-[12.5px] shadow-[var(--shadow-g-1)]">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
                     <span className="font-mono text-coal-50">{b.booking_id}</span>
                     <BookingStatusBadge status={b.status} />
@@ -152,7 +152,7 @@ function UserDrawer({
           ) : (
             <ul className="space-y-2">
               {(data?.sessions ?? []).map((s) => (
-                <li key={s.session_id} className="rounded-md border border-coal-500 bg-coal-700/60 p-3 text-[12.5px]">
+                <li key={s.session_id} className="rounded-lg border border-[color:var(--color-g-line)] bg-white p-3 text-[12.5px] shadow-[var(--shadow-g-1)]">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
                     <span className="font-mono text-coal-50">{s.session_id}</span>
                     <SessionStatusBadge status={s.status} />

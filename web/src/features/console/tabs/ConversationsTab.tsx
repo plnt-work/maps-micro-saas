@@ -121,7 +121,7 @@ export default function ConversationsTab({ tenantId }: Props) {
           clearLabel="All users"
           ariaLabel="Filter by user"
         />
-        <div className="ml-auto text-[12px] text-coal-200">
+        <div className="ml-auto text-[12px] text-[color:var(--color-g-ink-2)]">
           {isLoading ? "loading…" : `${data?.sessions.length ?? 0} of ${data?.total ?? 0}`}
         </div>
       </div>
@@ -171,9 +171,9 @@ function TranscriptDrawer({
       <DrawerBody>
         {isLoading ? (
           <div className="space-y-2">
-            <div className="h-3 w-32 rounded bg-coal-500 animate-pulse-soft" />
-            <div className="h-3 w-3/4 rounded bg-coal-500 animate-pulse-soft" />
-            <div className="h-3 w-1/2 rounded bg-coal-500 animate-pulse-soft" />
+            <div className="h-3 w-32 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+            <div className="h-3 w-3/4 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
+            <div className="h-3 w-1/2 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
           </div>
         ) : entries.length === 0 ? (
           <EmptyState
@@ -214,18 +214,18 @@ function TranscriptRow({ entry }: { entry: TranscriptEntry }) {
   const action = (entry.content as { action?: Record<string, unknown> | null }).action ?? entry.action ?? null;
 
   return (
-    <li className="rounded-md border border-coal-500 bg-coal-700/60 p-3">
+    <li className="rounded-lg border border-[color:var(--color-g-line)] bg-[color:var(--color-g-canvas)] p-3">
       <div className="flex items-center justify-between gap-3 mb-1">
         <div className="flex items-center gap-2">
           <Badge tone={tone}>{entry.role}</Badge>
-          <span className="font-mono text-[10.5px] text-coal-200">seq {entry.seq}</span>
+          <span className="font-mono text-[10.5px] text-[color:var(--color-g-ink-2)]">seq {entry.seq}</span>
         </div>
-        <span className="text-[11px] text-coal-200">{absoluteFromSeconds(entry.at)}</span>
+        <span className="text-[11px] text-[color:var(--color-g-ink-2)]">{absoluteFromSeconds(entry.at)}</span>
       </div>
-      <div className="text-coal-50 whitespace-pre-wrap break-words">{body}</div>
+      <div className="text-[color:var(--color-g-ink)] whitespace-pre-wrap break-words">{body}</div>
       {action && (
-        <div className="mt-2 rounded border border-iri-blue/30 bg-iri-blue/10 p-2 text-[11px] text-coal-100">
-          <div className="text-[10.5px] uppercase tracking-wide text-iri-blue font-medium mb-0.5">
+        <div className="mt-2 rounded-lg border border-[color:var(--color-g-blue)]/30 bg-[color:var(--color-g-blue-tint)] p-2 text-[11px] text-[color:var(--color-g-ink)]">
+          <div className="text-[10.5px] uppercase tracking-wider text-[color:var(--color-g-blue)] font-medium mb-0.5">
             action · {String((action as { kind?: unknown }).kind ?? "?")}
           </div>
           <pre className="font-mono whitespace-pre-wrap break-all">{JSON.stringify(action, null, 2)}</pre>

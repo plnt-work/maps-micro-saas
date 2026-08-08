@@ -15,14 +15,14 @@ export function EmptyState({ icon: IconCmp, title, description, action, classNam
   return (
     <div className={cn("flex flex-col items-center justify-center text-center px-8 py-16 gap-3", className)}>
       {IconCmp && (
-        <div className="size-10 rounded-full bg-coal-500/40 text-coal-100 grid place-items-center ring-1 ring-coal-400/60">
+        <div className="size-12 rounded-full bg-[color:var(--color-g-canvas-2)] text-[color:var(--color-g-ink-2)] grid place-items-center">
           <IconCmp className="size-5" />
         </div>
       )}
       <div>
-        <h3 className="text-sm font-semibold text-coal-50">{title}</h3>
+        <h3 className="text-sm font-medium text-[color:var(--color-g-ink)]">{title}</h3>
         {description && (
-          <p className="mt-1 text-xs text-coal-200 max-w-[320px]">{description}</p>
+          <p className="mt-1 text-xs text-[color:var(--color-g-ink-2)] max-w-[320px]">{description}</p>
         )}
       </div>
       {action && <div>{action}</div>}

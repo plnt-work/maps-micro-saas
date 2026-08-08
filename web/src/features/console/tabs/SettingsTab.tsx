@@ -53,7 +53,7 @@ export default function SettingsTab({ tenantId, tenant, onDelete }: Props) {
           the secret is not stored client-side.
         </p>
         <div className="flex items-center gap-2">
-          <code className="font-mono text-[12px] px-2 py-1 rounded bg-coal-700/60 border border-coal-500 text-coal-200">
+          <code className="font-mono text-[12px] px-2.5 py-1.5 rounded-md bg-[color:var(--color-g-canvas)] border border-[color:var(--color-g-line)] text-[color:var(--color-g-ink-2)]">
             ••••••••
           </code>
           <Badge tone="info">read-only</Badge>
@@ -114,13 +114,13 @@ function Card({
   return (
     <section
       className={[
-        "rounded-lg border bg-coal-600/60 p-4 space-y-3",
-        tone === "danger" ? "border-rust/40" : "border-coal-500",
+        "rounded-xl border bg-white shadow-[var(--shadow-g-1)] p-5 space-y-3",
+        tone === "danger" ? "border-[color:var(--color-g-red)]/40" : "border-[color:var(--color-g-line)]",
       ].join(" ")}
     >
       <div>
-        <h2 className="text-[13px] font-semibold text-coal-50">{title}</h2>
-        {subtitle && <p className="text-[12px] text-coal-200 mt-0.5">{subtitle}</p>}
+        <h2 className="text-[16px] font-medium text-[color:var(--color-g-ink)]">{title}</h2>
+        {subtitle && <p className="text-[12px] text-[color:var(--color-g-ink-2)] mt-0.5">{subtitle}</p>}
       </div>
       {children}
     </section>

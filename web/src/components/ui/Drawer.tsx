@@ -28,7 +28,7 @@ export const DrawerOverlay = forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-coal-800/55 backdrop-blur-[2px]",
+      "fixed inset-0 z-50 bg-[rgba(32,33,36,0.5)] backdrop-blur-[2px]",
       "data-[state=open]:animate-in data-[state=open]:fade-in-0",
       "data-[state=closed]:animate-out data-[state=closed]:fade-out-0",
       className,
@@ -58,7 +58,7 @@ export const DrawerContent = forwardRef<
       ref={ref}
       className={cn(
         "fixed top-0 right-0 bottom-0 z-50 flex flex-col",
-        "bg-coal-700 border-l border-coal-500 text-coal-50 shadow-lg outline-none",
+        "bg-white border-l border-[color:var(--color-g-line)] text-[color:var(--color-g-ink)] shadow-[var(--shadow-g-2)] outline-none",
         SIZE_CLASS[size],
         "data-[state=open]:animate-in data-[state=open]:slide-in-from-right-4",
         "data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right-4",
@@ -97,7 +97,7 @@ export function DrawerHeader({
         {badge && <div className="mt-2">{badge}</div>}
       </div>
       <DrawerClose
-        className="rounded-md p-1 text-coal-200 hover:text-coal-50 hover:bg-coal-500/60 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+        className="rounded-full p-1.5 text-[color:var(--color-g-ink-2)] hover:text-[color:var(--color-g-ink)] hover:bg-[color:var(--color-g-canvas-2)] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40"
         aria-label="Close"
       >
         <X className="size-4" />
@@ -114,7 +114,7 @@ export function DrawerFooter({ className, ...props }: { className?: string; chil
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-2 px-5 py-3 border-t border-coal-500 bg-coal-700/60",
+        "flex items-center justify-end gap-2 px-5 py-3 border-t border-[color:var(--color-g-line)] bg-[color:var(--color-g-canvas)]",
         className,
       )}
       {...props}

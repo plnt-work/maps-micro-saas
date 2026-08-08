@@ -5,6 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 
 import "@fontsource-variable/geist/index.css";
+// Roboto (Material default) powers the Google-shaped console surface. Scoped
+// to `.theme-console` via a font-family override in styles.css — Atlas keeps Geist.
+import "@fontsource-variable/roboto-flex/index.css";
 
 import Atlas from "./pages/Atlas";
 import Console from "./pages/Console";

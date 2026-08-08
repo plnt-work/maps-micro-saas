@@ -52,6 +52,32 @@
   --color-iri-violet: #863BFF;
   --color-iri-rose: #E26478;
 
+  /* ─── Google Cloud Console / Vertex AI (light) palette ───
+     New tokens; consumed ONLY by the console surface (scoped under
+     `.theme-console`). Does not touch paper/ink/coal, so Atlas is
+     unaffected. `g-` prefix = Google. */
+  --color-g-blue:      #1a73e8;   /* primary action */
+  --color-g-blue-700:  #1b66c9;   /* primary hover */
+  --color-g-blue-tint: #e8f0fe;   /* nav pill / selected tint */
+  --color-g-ink:       #202124;   /* text primary  (grey-900) */
+  --color-g-ink-2:     #5f6368;   /* text secondary (grey-700) */
+  --color-g-ink-3:     #80868b;   /* text tertiary / disabled */
+  --color-g-canvas:    #f8f9fa;   /* app canvas (grey-50) */
+  --color-g-canvas-2:  #f1f3f4;   /* recessed / hover fill (grey-100) */
+  --color-g-surface:   #ffffff;   /* content card */
+  --color-g-line:      #dadce0;   /* hairline border */
+  --color-g-line-2:    #e8eaed;   /* row divider (lighter) */
+  --color-g-green:     #1e8e3e;   /* success */
+  --color-g-green-bg:  #e6f4ea;
+  --color-g-amber:     #e37400;   /* warning text (darker for contrast) */
+  --color-g-amber-bg:  #fef7e0;
+  --color-g-red:       #d93025;   /* error */
+  --color-g-red-bg:    #fce8e6;
+
+  /* Material soft elevation. */
+  --shadow-g-1: 0 1px 2px 0 rgba(60,64,67,.30), 0 1px 3px 1px rgba(60,64,67,.15);
+  --shadow-g-2: 0 1px 3px 0 rgba(60,64,67,.30), 0 4px 8px 3px rgba(60,64,67,.15);
+
   --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;

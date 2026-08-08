@@ -32,11 +32,11 @@ export default function NotificationsBell({ tenantId }: { tenantId: string | nul
         <button
           type="button"
           aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
-          className="relative grid size-8 place-items-center rounded-md text-coal-200 hover:text-coal-50 hover:bg-coal-500/40 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+          className="relative grid size-9 place-items-center rounded-full text-[color:var(--color-g-ink-2)] hover:text-[color:var(--color-g-ink)] hover:bg-[color:var(--color-g-canvas-2)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40"
         >
-          <Bell className="size-4" />
+          <Bell className="size-5" />
           {unread > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-iri-blue text-white text-[10px] font-semibold grid place-items-center">
+            <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-[color:var(--color-g-red)] text-white text-[10px] font-semibold grid place-items-center ring-2 ring-white">
               {unread > 99 ? "99+" : unread}
             </span>
           )}

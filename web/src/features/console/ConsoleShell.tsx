@@ -124,9 +124,9 @@ export default function ConsoleShell({
             type="button"
             onClick={onProvision}
             className={cn(
-              "h-8 px-3 rounded-full bg-iri-violet text-white text-[12.5px] font-medium",
-              "transition-[background-color,box-shadow] hover:bg-iri-violet/90 active:bg-iri-violet/80",
-              "outline-none focus-visible:ring-2 focus-visible:ring-iri-violet/40",
+              "h-9 px-4 rounded-lg bg-[color:var(--color-g-blue)] text-white text-[13px] font-medium",
+              "shadow-[var(--shadow-g-1)] transition-colors hover:bg-[color:var(--color-g-blue-700)] active:bg-[color:var(--color-g-blue-700)]",
+              "outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40",
             )}
           >
             + Tenant
@@ -136,15 +136,15 @@ export default function ConsoleShell({
       </AppNav>
 
       {/* ─── Body: nav rail + content ─── */}
-      <div className="grid grid-cols-[232px_1fr] min-h-0">
-        <nav className="flex flex-col border-r border-white/5 bg-[color:var(--color-elev-1)] py-3 overflow-y-auto">
+      <div className="grid grid-cols-[256px_1fr] min-h-0">
+        <nav className="flex flex-col border-r border-[color:var(--color-g-line)] bg-white py-3 overflow-y-auto">
           {/* Contextual: tenant selector lives in the rail head (wayfinding
               — "which tenant am I operating on"). */}
-          <div className="px-3 pb-3 mb-2 border-b border-white/5">
-            <div className="text-[10.5px] uppercase tracking-wide text-coal-200 mb-1.5">Tenant</div>
+          <div className="px-3 pb-3 mb-2 border-b border-[color:var(--color-g-line)]">
+            <div className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] font-medium mb-1.5">Tenant</div>
             {merchantMode ? (
-              <span className="inline-flex items-center gap-2 text-[13px] text-coal-50">
-                <span className="size-1.5 rounded-full bg-iri-violet" />
+              <span className="inline-flex items-center gap-2 text-[13px] text-[color:var(--color-g-ink)] font-medium">
+                <span className="size-1.5 rounded-full bg-[color:var(--color-g-blue)]" />
                 <span className="truncate">
                   {tenants.find((t) => t.tenant_id === selected)?.display_name ?? selected}
                 </span>
@@ -162,6 +162,8 @@ export default function ConsoleShell({
             )}
           </div>
 
+          {/* Google left-nav: full-height pill rows, active = light-blue
+              tint with blue text+icon, inactive grey with grey-100 hover. */}
           <ul className="space-y-0.5 px-2">
             {NAV.map((n) => {
               const Icon = n.Icon;
@@ -173,11 +175,11 @@ export default function ConsoleShell({
                     onClick={() => setTab(n.id)}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                      "group relative w-full inline-flex items-center gap-2.5 px-2.5 h-9 rounded-lg text-[13px] text-left outline-none",
-                      "transition-colors focus-visible:ring-2 focus-visible:ring-iri-violet/40",
+                      "group relative w-full inline-flex items-center gap-3 pl-3 pr-2.5 h-10 rounded-full text-[14px] text-left outline-none",
+                      "transition-colors focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40",
                       isActive
-                        ? "text-iri-violet font-medium"
-                        : "text-coal-100 hover:bg-white/5 hover:text-coal-50",
+                        ? "text-[color:var(--color-g-blue)] font-medium"
+                        : "text-[color:var(--color-g-ink-2)] hover:bg-[color:var(--color-g-canvas-2)] hover:text-[color:var(--color-g-ink)]",
                     )}
                     title={n.hint}
                   >
@@ -185,10 +187,10 @@ export default function ConsoleShell({
                       <motion.span
                         layoutId="console-nav-active"
                         transition={transitionFor(reduced)}
-                        className="absolute inset-0 rounded-lg bg-iri-violet/15 ring-1 ring-inset ring-iri-violet/25"
+                        className="absolute inset-0 rounded-full bg-[color:var(--color-g-blue-tint)]"
                       />
                     )}
-                    <Icon className={cn("relative z-10 size-4 shrink-0", isActive ? "text-iri-violet" : "text-coal-200")} />
+                    <Icon className={cn("relative z-10 size-5 shrink-0", isActive ? "text-[color:var(--color-g-blue)]" : "text-[color:var(--color-g-ink-2)]")} />
                     <span className="relative z-10">{n.label}</span>
                   </button>
                 </li>
@@ -199,27 +201,27 @@ export default function ConsoleShell({
           <div className="mt-auto px-3 pt-4">
             <Link
               to="/atlas"
-              className="w-full inline-flex items-center gap-2.5 px-2.5 h-8 rounded-lg text-[12.5px] text-coal-200 hover:text-coal-50 hover:bg-white/5 transition-colors"
+              className="w-full inline-flex items-center gap-3 pl-3 pr-2.5 h-9 rounded-full text-[13px] text-[color:var(--color-g-ink-2)] hover:text-[color:var(--color-g-ink)] hover:bg-[color:var(--color-g-canvas-2)] transition-colors"
             >
-              <BookOpenCheck className="size-3.5" />
+              <BookOpenCheck className="size-4" />
               Consumer surface
             </Link>
           </div>
         </nav>
 
-        <main className="min-w-0 min-h-0 overflow-y-auto">
+        <main className="min-w-0 min-h-0 overflow-y-auto bg-[color:var(--color-g-canvas)]">
           {/* breadcrumb strip — wayfinding "where am I" */}
-          <div className="sticky top-0 z-10 flex items-center gap-2 px-6 h-9 text-[12px] text-coal-200 bg-coal-700/70 backdrop-blur-md border-b border-white/5">
+          <div className="sticky top-0 z-10 flex items-center gap-2 px-8 h-10 text-[12px] text-[color:var(--color-g-ink-2)] bg-[color:var(--color-g-canvas)]/85 backdrop-blur-md border-b border-[color:var(--color-g-line)]">
             <span>console</span>
-            <span className="opacity-40">/</span>
-            <span className="text-coal-100 font-medium truncate max-w-[220px]">{selected ?? "—"}</span>
-            <span className="opacity-40">/</span>
-            <span className="text-coal-50">{active.label}</span>
+            <span className="text-[color:var(--color-g-ink-3)]">/</span>
+            <span className="text-[color:var(--color-g-ink-2)] font-medium truncate max-w-[220px]">{selected ?? "—"}</span>
+            <span className="text-[color:var(--color-g-ink-3)]">/</span>
+            <span className="text-[color:var(--color-g-ink)] font-medium">{active.label}</span>
           </div>
 
-          <div className="p-6">
+          <div className="p-8">
             {!selected ? (
-              <div className="grid min-h-[50vh] place-items-center text-coal-200 text-[13px]">
+              <div className="grid min-h-[50vh] place-items-center text-[color:var(--color-g-ink-2)] text-[13px]">
                 Pick a tenant in the rail, or provision a new one.
               </div>
             ) : (
