@@ -38,6 +38,29 @@ def provider_for_platform(platform: str) -> str:
     return _PLATFORM_TO_PROVIDER.get(platform, "house_rules")
 
 
+# Marketplace booking-capable agents, most-specialized first. The workflow
+# runs the classify→resolve→availability chain for any of these; the first
+# one the tenant has installed becomes the synthesizer voice for booking turns.
+_BOOKING_AGENTS = ("intake-clinic", "booking-salon", "booking-restaurant")
+
+# Human-facing labels for the "not enabled yet" graceful reply.
+_AGENT_LABELS = {
+    "enquiry-generic": "answering questions",
+    "booking-restaurant": "table booking",
+    "booking-salon": "appointment booking",
+    "intake-clinic": "clinic intake",
+    "booking": "booking",
+}
+
+
+def _booking_agent(installed: list[str]) -> str | None:
+    """First installed+enabled booking-capable agent, or None."""
+    for slug in _BOOKING_AGENTS:
+        if slug in installed:
+            return slug
+    return None
+
+
 @dataclass
 class SessionInput:
     """Workflow start argument — identifies the tenant + user + session triple."""
@@ -89,6 +112,10 @@ class ConversationWorkflow:
         # Best-match business from the most recent resolve — the enquiry
         # skill's profile grounding. Empty until a lookup lands.
         self._business_profile: dict[str, Any] = {}
+        # Tenant's installed + enabled agent slugs, refreshed once per turn
+        # (installs are rare mid-session; a per-turn Activity read is cheap
+        # and keeps a newly-installed agent live without a reconnect).
+        self._installed: list[str] = []
 
     # ─────────────────────────────────────────────────── signals & queries
 
@@ -173,6 +200,12 @@ class ConversationWorkflow:
         self._history.append({"role": "user", "content": text})
         self._history = self._history[-12:]  # keep last 6 turns (user + agent)
 
+        # Refresh which agents this tenant has installed + enabled. Drives
+        # dispatch: an intent whose agent isn't installed gets a graceful
+        # "not enabled yet" reply instead of running a chain the merchant
+        # never turned on.
+        self._installed = await self._fetch_installed()
+
         # 1. classify_intent — what does the user want? History is passed so
         # follow-ups like "near mumbai" carry the prior topic forward.
         cls = await self._call_agent("classify_intent", {
@@ -198,12 +231,20 @@ class ConversationWorkflow:
 
         # 2. Branch on intent kind, but keep collecting the trace.
         # Push interim status replies so the user sees progress before the
-        # synthesizer lands (each LLM call is ~2-3s).
+        # synthesizer lands (each LLM call is ~2-3s). Each user-triggered
+        # intent is gated on the tenant having the matching agent enabled.
         if kind in ("book", "query"):
+            if self._agent_missing(_booking_agent(self._installed)):
+                self._reply_not_enabled("booking", trace)
+                return
             bq = str(cls_out.get("business_query") or "").strip() or text
             self._push_reply("system", {"note": f"Looking up {bq}…"})
             await self._handle_lookup(text, cls_out, today_iso, trace)
         elif kind == "question":
+            enq = "enquiry-generic" if "enquiry-generic" in self._installed else None
+            if self._agent_missing(enq):
+                self._reply_not_enabled("enquiry-generic", trace)
+                return
             self._push_reply("system", {"note": "Checking that for you…"})
             if await self._handle_question(text, today_iso, trace):
                 return  # enquiry reply IS the user-facing say; skip the synthesizer
@@ -215,8 +256,10 @@ class ConversationWorkflow:
             self._handle_cancel(trace)
         # else: smalltalk → trace is just classify_intent; synthesizer ad-libs
 
-        # 3. Synthesize the user-facing reply over the full trace.
-        await self._emit_synthesized_reply(text, trace, today_iso)
+        # 3. Synthesize the user-facing reply over the full trace, in the
+        # voice of the tenant's installed booking agent when this is a
+        # booking-shaped turn.
+        await self._emit_synthesized_reply(text, trace, today_iso, self._synth_role(kind))
 
     async def _handle_lookup(
         self, text: str, cls_out: dict[str, Any],
@@ -347,14 +390,15 @@ class ConversationWorkflow:
 
     async def _emit_synthesized_reply(
         self, text: str, trace: list[dict[str, Any]], today_iso: str,
+        synth_role: str = "synthesize_response",
     ) -> None:
-        """Run synthesize_response over the turn-trace; push the result as
-        the single user-facing `say` reply."""
+        """Run the synthesizer (or the installed booking-agent voice) over the
+        turn-trace; push the result as the single user-facing `say` reply."""
         # On synthesizer failure, fall back to a hand-shaped reply so the
         # user always sees SOMETHING.
         try:
             synth = await self._call_agent(
-                "synthesize_response",
+                synth_role,
                 {
                     "user_message": text,
                     "trace": trace,
@@ -410,6 +454,47 @@ class ConversationWorkflow:
                 maximum_attempts=3,
             ),
         )
+
+    async def _fetch_installed(self) -> list[str]:
+        """Installed + enabled agent slugs for this tenant (Activity read)."""
+        assert self._input is not None
+        result = await workflow.execute_activity(
+            "installed_agents",
+            args=[{"tenant_id": self._input.tenant_id}],
+            start_to_close_timeout=timedelta(seconds=10),
+            retry_policy=RetryPolicy(
+                initial_interval=timedelta(seconds=1),
+                maximum_attempts=3,
+            ),
+        )
+        slugs = result.get("slugs") if isinstance(result, dict) else None
+        return [str(s) for s in slugs] if isinstance(slugs, list) else []
+
+    def _agent_missing(self, resolved: str | None) -> bool:
+        """True when the turn needs a marketplace agent the tenant hasn't
+        enabled. A tenant with an EMPTY agents_dir opted out of the
+        marketplace model entirely and runs the shipped default chain — we
+        don't gate those (backward-compat with pre-marketplace tenants)."""
+        return bool(self._installed) and resolved is None
+
+    def _reply_not_enabled(self, slug: str, trace: list[dict[str, Any]]) -> None:
+        """Emit the graceful 'this business hasn't enabled X yet' reply and
+        finalize the turn."""
+        label = _AGENT_LABELS.get(slug, slug)
+        say = f"Sorry — this business hasn't enabled {label} yet."
+        trace.append({"role": "system", "output": {"note": f"agent {slug!r} not installed"}})
+        self._push_reply("system", {"note": f"agent {slug!r} not installed"})
+        self._finalize_say(say, None)
+
+    def _synth_role(self, kind: str) -> str:
+        """The synthesizer voice for this turn. Booking turns speak through the
+        tenant's installed booking agent (restaurant/salon/clinic variants);
+        everything else uses the generic synthesizer."""
+        if kind in ("book", "query", "confirm", "cancel"):
+            booking = _booking_agent(self._installed)
+            if booking is not None:
+                return booking
+        return "synthesize_response"
 
     def _req(self, role: str, inputs: dict[str, Any]) -> dict[str, Any]:
         assert self._input is not None

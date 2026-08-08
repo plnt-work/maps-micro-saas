@@ -225,7 +225,7 @@ async def test_question_intent_routes_to_enquiry(tmp_path, monkeypatch):
     from temporalio.worker import Worker
 
     from workflows.session import ConversationWorkflow, SessionInput
-    from workflows.stub_activities import stub_run_microagent
+    from workflows.stub_activities import stub_run_microagent, stub_installed_agents
 
     monkeypatch.setenv("PLNT_CLOUD_HOME", str(tmp_path))
     monkeypatch.setenv("PLNT_CLOUD_MEMORY_BACKEND", "stub")
@@ -242,7 +242,7 @@ async def test_question_intent_routes_to_enquiry(tmp_path, monkeypatch):
             client,
             task_queue=TASK_QUEUE,
             workflows=[ConversationWorkflow],
-            activities=[stub_run_microagent],
+            activities=[stub_run_microagent, stub_installed_agents],
         ):
             handle = await client.start_workflow(
                 ConversationWorkflow.run,

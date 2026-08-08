@@ -163,5 +163,32 @@ def list_skills() -> list[str]:
     )
 
 
+def installed_enabled_slugs(tenant_id: str) -> list[str]:
+    """Slugs the tenant has INSTALLED and ENABLED, highest-semver per slug.
+
+    A bundle is enabled when its dir exists and carries no `disabled` marker
+    (same rule the loader's `_tenant_bundle_dir` uses). This is the workflow's
+    single source of truth for "which agents does this business run".
+    """
+    from tenancy.factory import for_tenant
+
+    agents_dir = for_tenant(tenant_id).agents_dir
+    if not agents_dir.is_dir():
+        return []
+    best: dict[str, tuple[int, ...]] = {}
+    for d in agents_dir.iterdir():
+        if not d.is_dir() or d.name.startswith(".") or "@" not in d.name:
+            continue
+        if (d / "disabled").exists():
+            continue
+        slug, _, raw_ver = d.name.rpartition("@")
+        version = _parse_version(raw_ver)
+        if not slug or version is None:
+            continue
+        if slug not in best or version > best[slug]:
+            best[slug] = version
+    return sorted(best)
+
+
 def clear_cache() -> None:
     _cache.clear()

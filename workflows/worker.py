@@ -38,12 +38,16 @@ def _activities():
     Otherwise → real activities (LLM-driven, real notification adapters).
     """
     if STUB_ACTIVITY:
-        from workflows.stub_activities import stub_run_microagent, stub_notify_booking
-        return [stub_run_microagent, stub_notify_booking]
+        from workflows.stub_activities import (
+            stub_run_microagent, stub_notify_booking, stub_installed_agents,
+        )
+        return [stub_run_microagent, stub_notify_booking, stub_installed_agents]
     from workflows.activities import (
         run_microagent, notify_booking, create_order, cancel_order,
+        installed_agents,
     )
-    return [run_microagent, notify_booking, create_order, cancel_order]
+    return [run_microagent, notify_booking, create_order, cancel_order,
+            installed_agents]
 
 
 async def main() -> None:

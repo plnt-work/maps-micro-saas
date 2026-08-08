@@ -31,7 +31,7 @@
       "publisher": "plnt-official",
       "tools": ["check_availability", "create_booking"],
       "default_config": {"confirm_before_mutation": true},
-      "available": false
+      "available": true
     },
     {
       "slug": "enquiry-generic",
@@ -48,12 +48,12 @@
       "slug": "review-responder",
       "version": "0.1.0",
       "display_name": "Review Responder",
-      "description": "Drafts responses to new reviews for merchant approval. Cron-triggered background agent.",
+      "description": "Drafts responses to new reviews for merchant approval. Manually invocable in v1; cron-triggered background delivery is deferred.",
       "vertical": "any",
       "publisher": "plnt-official",
-      "tools": ["fetch_reviews"],
-      "default_config": {"tone": "warm"},
-      "available": false
+      "tools": [],
+      "default_config": {"tone": "warm, personal, thankful, never defensive"},
+      "available": true
     }
   ]
 }

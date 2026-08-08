@@ -270,10 +270,49 @@ def test_uninstall_moves_to_trash(client):
     assert r.status_code == 404
 
 
-def test_install_unavailable_slug_409(client):
+def test_install_unavailable_slug_409(client, monkeypatch):
+    # All catalog agents are now available, so mark one unavailable in-memory
+    # to exercise the 409 guard.
     c, _ = client
+    import surface.admin_v2 as av2
+
+    real = av2._catalog_entry
+
+    def _patched(slug):
+        entry = real(slug)
+        if entry and slug == "intake-clinic":
+            return {**entry, "available": False}
+        return entry
+
+    monkeypatch.setattr(av2, "_catalog_entry", _patched)
     r = c.post(f"/v1/admin/tenants/{TID}/agents/intake-clinic", headers=AUTH)
     assert r.status_code == 409
+
+
+def test_install_intake_clinic_succeeds(client):
+    c, tmp_path = client
+    r = c.post(f"/v1/admin/tenants/{TID}/agents/intake-clinic", headers=AUTH)
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert row["slug"] == "intake-clinic"
+    assert row["version"] == "0.1.0"
+    assert row["enabled"] is True
+    bundle = tmp_path / "tenants" / TID / "agents" / "intake-clinic@0.1.0"
+    assert (bundle / "skill.toml").exists()
+    assert (bundle / "prompt.md").exists()
+
+
+def test_install_review_responder_succeeds(client):
+    c, tmp_path = client
+    r = c.post(f"/v1/admin/tenants/{TID}/agents/review-responder", headers=AUTH)
+    assert r.status_code == 201, r.text
+    row = r.json()
+    assert row["slug"] == "review-responder"
+    assert row["version"] == "0.1.0"
+    assert row["enabled"] is True
+    bundle = tmp_path / "tenants" / TID / "agents" / "review-responder@0.1.0"
+    assert (bundle / "skill.toml").exists()
+    assert (bundle / "prompt.md").exists()
 
 
 def test_install_unknown_slug_404(client):
