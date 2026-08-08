@@ -448,7 +448,7 @@ export async function mockOverview(_tid: string): Promise<OverviewResponse> {
   const needs_attention: OverviewResponse["needs_attention"] = failed.map((b) => ({
     kind: "booking_failed" as const,
     detail: `Booking ${b.booking_id} for ${displayOf(b.user_id)} failed to notify.`,
-    ts: b.slot,
+    ts: Date.parse(b.slot) / 1000,
   }));
 
   const since7d = MOCK_NOW - 7 * 24 * HOUR;
