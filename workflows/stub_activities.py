@@ -51,8 +51,17 @@ def _next_day(iso_date: str) -> str:
 def _stub_synthesize(inputs: dict[str, Any]) -> dict[str, Any]:
     """Deterministic synthesizer for tests — produces a small say + action
     based on the last entry in the trace."""
+    business_name = str((inputs.get("business") or {}).get("name") or "")
     trace = inputs.get("trace") or []
-    if not trace:
+    # Smalltalk / greeting (classify-only trace): greet AS the claimed
+    # business when one is passed, mirroring the production grounded greeting.
+    smalltalk = not trace or (
+        len(trace) == 1 and trace[0].get("role") == "classify_intent"
+    )
+    if smalltalk:
+        if business_name:
+            return {"say": f"Welcome to {business_name} — want to book a table?",
+                    "action": None}
         return {"say": "Hi! I can help find or book a business.", "action": None}
     last = trace[-1]
     role = last.get("role")
@@ -88,14 +97,18 @@ def _stub_synthesize(inputs: dict[str, Any]) -> dict[str, Any]:
 
 
 def _audit(req_dict: dict[str, Any], result: dict[str, Any]) -> None:
+    from workflows.activities import _transcript_text
+
+    role = str(req_dict.get("role") or "")
     audit_write(
         tenant_id=str(req_dict.get("tenant_id") or ""),
         session_id=str(req_dict.get("session_id") or ""),
         user_id=str(req_dict.get("user_id") or ""),
-        role=str(req_dict.get("role") or ""),
+        role=role,
         status="ok" if not result.get("error") else "error",
         has_output=bool(result.get("output")),
         detail=str(result.get("error")) if result.get("error") else None,
+        text=_transcript_text(role, req_dict.get("inputs") or {}, result.get("output") or {}),
     )
 
 
@@ -289,6 +302,15 @@ async def stub_tenant_business(req_dict: dict[str, Any]) -> dict[str, Any]:
     Test tenants have no claimed business, so the workflow keeps its
     resolve_business discovery path (existing e2e/saga tests stay valid)."""
     return {"business": None}
+
+
+@activity.defn(name="real_availability")
+async def stub_real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Same config-driven computation as production — bundles + config.json are
+    real on disk even in stub mode, so real slots come out identically."""
+    from workflows.activities import real_availability
+
+    return await real_availability(req_dict)
 
 
 @activity.defn(name="notify_booking")

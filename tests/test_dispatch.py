@@ -19,7 +19,7 @@ from temporalio.worker import Worker
 from workflows.session import ConversationWorkflow, SessionInput
 from workflows.stub_activities import (
     stub_run_microagent, stub_notify_booking, stub_installed_agents,
-    stub_tenant_business, _stub_compute,
+    stub_tenant_business, stub_real_availability, _stub_compute,
 )
 
 TASK_QUEUE = "plnt-cloud-dispatch-test"
@@ -54,7 +54,8 @@ async def _run_turn(tid: str, message: str) -> list[dict[str, Any]]:
             client,
             task_queue=TASK_QUEUE,
             workflows=[ConversationWorkflow],
-            activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents, stub_tenant_business],
+            activities=[stub_run_microagent, stub_notify_booking, stub_installed_agents,
+                        stub_tenant_business, stub_real_availability],
         ):
             handle = await client.start_workflow(
                 ConversationWorkflow.run,
@@ -166,7 +167,7 @@ async def _run_turn_with_business(
             task_queue=TASK_QUEUE,
             workflows=[ConversationWorkflow],
             activities=[capturing_run_microagent, stub_notify_booking,
-                        stub_installed_agents, business_activity],
+                        stub_installed_agents, business_activity, stub_real_availability],
         ):
             handle = await client.start_workflow(
                 ConversationWorkflow.run,
@@ -216,3 +217,24 @@ async def test_no_claimed_business_still_resolves():
 
     assert "resolve_business" in roles
     assert "check_availability" in roles
+
+
+async def test_greeting_names_claimed_business():
+    # Grounded smalltalk: "hi" on a claimed storefront greets AS the business,
+    # never "which business are you looking for?".
+    tid = "bakasur"
+    business = {"name": "Bakasur", "category": "restaurant", "address": "MG Rd"}
+    replies, _ = await _run_turn_with_business(tid, "hi", business)
+
+    say = next(r for r in replies if r["role"] == "say")["content"]["say"]
+    assert "Bakasur" in say
+    assert "looking for" not in say.lower()
+
+
+async def test_greeting_generic_without_claimed_business():
+    # No storefront → keep the generic greeting (back-compat).
+    tid = "discovery"
+    replies, _ = await _run_turn_with_business(tid, "hi", None)
+
+    say = next(r for r in replies if r["role"] == "say")["content"]["say"]
+    assert "Bakasur" not in say

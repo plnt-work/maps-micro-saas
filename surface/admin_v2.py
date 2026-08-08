@@ -292,29 +292,56 @@ def list_sessions(
     return {"sessions": sessions, "total": total}
 
 
+# Micro-agent roles whose persisted `text` is a synthesized user-facing reply.
+_SAY_ROLES = {
+    "synthesize_response", "booking-restaurant", "booking-salon",
+    "intake-clinic", "enquiry-generic",
+}
+
+
+def _transcript_role(evt_role: str) -> str:
+    """Map the audit event's micro-agent role to a conversation role.
+
+    classify_intent carried the raw user message → user; the synth/enquiry
+    roles carried the say → agent."""
+    if evt_role == "classify_intent":
+        return "user"
+    if evt_role in _SAY_ROLES:
+        return "agent"
+    return "system"
+
+
 @router.get("/tenants/{tid}/sessions/{sid}/transcript")
-def get_transcript(tid: str, sid: str) -> dict[str, list[dict[str, Any]]]:
+def get_transcript(tid: str, sid: str) -> dict[str, Any]:
+    """The real conversation for a session: user / agent / system turns with
+    their text, plus the tenant's business name. Reads the audit log, where
+    conversation text is persisted alongside each micro-agent event."""
+    from surface.admin import _load_meta
     from tenancy.audit import read_events
 
-    entries: list[dict[str, Any]] = []
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    business = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+
+    turns: list[dict[str, Any]] = []
     for evt in read_events(tid):
         if str(evt.get("session_id") or "") != sid:
             continue
         ts = evt.get("ts")
-        if not isinstance(ts, (int, float)):
+        text = str(evt.get("text") or "")
+        if not text or not isinstance(ts, (int, float)):
             continue
-        content = {k: v for k, v in evt.items() if k not in ("session_id", "role", "ts", "action")}
-        entries.append({
-            "seq": 0,
-            "role": str(evt.get("role") or ""),
-            "content": content,
-            "action": evt.get("action") if isinstance(evt.get("action"), dict) else None,
-            "at": float(ts),
+        turns.append({
+            "role": _transcript_role(str(evt.get("role") or "")),
+            "text": text,
+            "ts": float(ts),
         })
-    entries.sort(key=lambda e: e["at"])
-    for i, e in enumerate(entries, 1):
-        e["seq"] = i
-    return {"transcript": entries}
+    turns.sort(key=lambda t: t["ts"])
+    return {
+        "business": {"name": str(business.get("name") or meta.get("display_name") or tid)},
+        "transcript": turns,
+    }
 
 
 @router.get("/tenants/{tid}/overview")
@@ -336,6 +363,33 @@ def get_overview(tid: str) -> dict[str, Any]:
         "needs_attention": _needs_attention(tid, since),
         "totals": _totals_7d(tid, since),
     }
+
+
+# ─────────────────────────────────────────────────────────── business
+
+
+class BusinessPatch(BaseModel):
+    lat: float | None = None
+    lng: float | None = None
+    address: str | None = None
+
+
+@router.patch("/tenants/{tid}/business")
+def patch_business(tid: str, body: BusinessPatch) -> dict[str, Any]:
+    """Edit the tenant's business location/address (Settings map pin)."""
+    from surface.admin import _load_meta, _save_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    business = dict(meta.get("business") or {})
+    for field in ("lat", "lng", "address"):
+        value = getattr(body, field)
+        if value is not None:
+            business[field] = value
+    meta["business"] = business
+    _save_meta(tid, meta)
+    return business
 
 
 # ─────────────────────────────────────────────────────────── notifications
@@ -448,6 +502,20 @@ def _catalog_entry(slug: str) -> dict[str, Any] | None:
     return None
 
 
+def _config_schema(slug: str) -> dict[str, Any]:
+    """The bundle's config_schema (field→{type,label,default}) from skill.toml.
+
+    Surfaced by the marketplace endpoint so the frontend can render an install
+    form. Empty dict when the bundle declares none (e.g. enquiry-generic)."""
+    from microagents.loader import load_skill
+
+    try:
+        schema = load_skill(slug).manifest.get("config_schema")
+    except FileNotFoundError:
+        return {}
+    return schema if isinstance(schema, dict) else {}
+
+
 # Catalog is not per-tenant; the merchant Console's Agents tab needs it,
 # so any signed-in merchant session passes alongside the admin bearer.
 marketplace_router = APIRouter(
@@ -467,6 +535,9 @@ def marketplace_agents(vertical: str | None = None) -> dict[str, list[dict[str, 
             if (verts := {v.strip() for v in str(a.get("vertical", "")).split(",")})
             and ("any" in verts or wanted & verts)
         ]
+    # Attach each bundle's config_schema so the frontend can render an install
+    # form. Sourced from skill.toml, not the catalog JSON (single source).
+    agents = [{**a, "config_schema": _config_schema(str(a.get("slug") or ""))} for a in agents]
     return {"agents": agents}
 
 
