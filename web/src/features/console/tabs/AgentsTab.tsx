@@ -11,7 +11,7 @@
  * "from where they can enable agents they want to put" — that's this tab.
  */
 import { useMemo, useState } from "react";
-import { AlertCircle, Bot, Check, Clock, Loader2, Plus, Power, Trash2 } from "lucide-react";
+import { AlertCircle, Bot, Check, Clock, ExternalLink, Loader2, Plus, Power, Save, Trash2 } from "lucide-react";
 
 import { DataTable } from "@/components/ui/DataTable";
 import { Badge } from "@/components/ui/Badge";
@@ -20,10 +20,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import {
   Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader,
 } from "@/components/ui/Drawer";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/Dialog";
-import { Field, FieldHint, FieldInput, FieldLabel } from "@/components/ui/Field";
 
 import {
   useInstallAgent,
@@ -37,9 +33,11 @@ import { absoluteFromSeconds, relativeFromSeconds } from "@/lib/format";
 
 import { VERTICALS } from "@/features/places/verticals";
 import { cn } from "@/lib/cn";
+import { AgentConfigForm } from "@/features/agents/AgentConfigForm";
+import { initFromSchema } from "@/features/agents/config-schema";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import type { InstalledAgent, MarketplaceAgent } from "@/lib/api/admin-v2";
+import type { ConfigSchema, InstalledAgent, MarketplaceAgent } from "@/lib/api/admin-v2";
 
 interface Props {
   tenantId: string;
@@ -58,14 +56,10 @@ export default function AgentsTab({ tenantId }: Props) {
   // Per-card error text keyed by slug — a failed install shows inline, never
   // a silent no-op. Cleared when a retry starts.
   const [installErrors, setInstallErrors] = useState<Record<string, string>>({});
-  // The agent whose config step is open (null = no dialog).
-  const [configAgent, setConfigAgent] = useState<MarketplaceAgent | null>(null);
 
-  /** Does this agent have config worth a one-step form on install? */
-  function hasConfigForm(m: MarketplaceAgent): boolean {
-    return editableConfigKeys(m.default_config).length > 0;
-  }
-
+  // Install wrapper: clears the prior per-card error, then surfaces any
+  // failure inline (never a silent no-op). The MarketplaceCard drives the
+  // schema-first config step itself; here we just run the mutation.
   function runInstall(slug: string, config?: Record<string, unknown>) {
     setInstallErrors((e) => {
       const { [slug]: _drop, ...rest } = e;
@@ -79,16 +73,8 @@ export default function AgentsTab({ tenantId }: Props) {
             ...e,
             [slug]: err instanceof Error ? err.message : "Install failed",
           })),
-        onSuccess: () => setConfigAgent(null),
       },
     );
-  }
-
-  /** Entry point from a card: config-first if the schema warrants it. */
-  function onInstallClick(m: MarketplaceAgent) {
-    if (m.available === false) return; // guarded; button is disabled anyway
-    if (hasConfigForm(m)) setConfigAgent(m);
-    else runInstall(m.slug);
   }
 
   const installedBySlug: Map<string, InstalledAgent> = useMemo(
@@ -230,16 +216,22 @@ export default function AgentsTab({ tenantId }: Props) {
                 description="Try a different vertical or 'All'."
               />
             )}
-            {(marketQ.data?.agents ?? []).map((m) => (
-              <MarketplaceCard
-                key={m.slug}
-                m={m}
-                installed={installedBySlug.has(m.slug)}
-                installing={install.isPending && install.variables?.slug === m.slug}
-                error={installErrors[m.slug]}
-                onInstall={() => onInstallClick(m)}
-              />
-            ))}
+            {(marketQ.data?.agents ?? []).map((m) => {
+              const installingSlug =
+                typeof install.variables === "string"
+                  ? install.variables
+                  : install.variables?.slug;
+              return (
+                <MarketplaceCard
+                  key={m.slug}
+                  m={m}
+                  installed={installedBySlug.has(m.slug)}
+                  installing={install.isPending && installingSlug === m.slug}
+                  error={installErrors[m.slug]}
+                  onInstall={(config) => runInstall(m.slug, config)}
+                />
+              );
+            })}
           </ul>
         </section>
       </div>
@@ -250,187 +242,162 @@ export default function AgentsTab({ tenantId }: Props) {
           if (!a) return null;
           const market = marketQ.data?.agents.find((m) => m.slug === a.slug);
           return (
-            <DrawerContent size="md">
-              <DrawerHeader
-                title={market?.display_name ?? a.slug}
-                subtitle={a.slug}
-                badge={
-                  <Badge tone={a.enabled ? "ok" : "neutral"}>
-                    {a.enabled ? "enabled" : "disabled"}
-                  </Badge>
-                }
-              />
-              <DrawerBody className="space-y-4">
-                {market && (
-                  <p className="text-[13px] text-[color:var(--color-g-ink)]">{market.description}</p>
-                )}
-                <section>
-                  <h3 className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] mb-1.5">Tools</h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(market?.tools ?? []).map((t) => (
-                      <code
-                        key={t}
-                        className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[color:var(--color-g-canvas-2)] text-[color:var(--color-g-ink)] border border-[color:var(--color-g-line)]"
-                      >
-                        {t}
-                      </code>
-                    ))}
-                    {(!market || market.tools.length === 0) && (
-                      <span className="text-[12px] text-[color:var(--color-g-ink-2)]">(none — one-shot skill)</span>
-                    )}
-                  </div>
-                </section>
-                <section>
-                  <h3 className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] mb-1.5">Config</h3>
-                  <pre className="rounded-lg border border-[color:var(--color-g-line)] bg-[color:var(--color-g-canvas)] p-2.5 font-mono text-[11.5px] text-[color:var(--color-g-ink)] whitespace-pre-wrap break-all">
-                    {JSON.stringify(a.config, null, 2) || "{}"}
-                  </pre>
-                </section>
-                <section className="text-[12.5px] text-[color:var(--color-g-ink-2)]">
-                  Installed {absoluteFromSeconds(a.installed_at)} · {a.conversation_count} conversations · last used {a.last_used_at ? relativeFromSeconds(a.last_used_at) : "never"}.
-                </section>
-              </DrawerBody>
-              <DrawerFooter>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => patch.mutate({ slug: a.slug, body: { enabled: !a.enabled } })}
-                  disabled={patch.isPending}
-                >
-                  <Power className="size-3.5" />
-                  {a.enabled ? "Disable" : "Enable"}
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    uninstall.mutate(a.slug);
-                    setDrawerSlug(null);
-                  }}
-                  disabled={uninstall.isPending}
-                >
-                  <Trash2 className="size-3.5" />
-                  Uninstall
-                </Button>
-              </DrawerFooter>
-            </DrawerContent>
+            <AgentDrawer
+              tenantId={tenantId}
+              agent={a}
+              market={market}
+              onPatch={(body) => patch.mutate({ slug: a.slug, body })}
+              patching={patch.isPending}
+              onUninstall={() => {
+                uninstall.mutate(a.slug);
+                setDrawerSlug(null);
+              }}
+              uninstalling={uninstall.isPending}
+            />
           );
         })()}
       </Drawer>
-
-      <InstallConfigDialog
-        agent={configAgent}
-        pending={install.isPending}
-        error={configAgent ? installErrors[configAgent.slug] : undefined}
-        onCancel={() => setConfigAgent(null)}
-        onSubmit={(config) => configAgent && runInstall(configAgent.slug, config)}
-      />
     </div>
   );
 }
 
-/* ─── config helpers ────────────────────────────────────────────────
- * The marketplace catalog carries a `default_config`. We only surface the
- * keys a merchant would sensibly set at install time (strings + booleans),
- * and skip the machinery knobs (max_steps, confirm_before_mutation) which
- * are policy, not preference. */
-const CONFIG_HIDDEN = new Set(["max_steps", "confirm_before_mutation"]);
-
-function editableConfigKeys(cfg: Record<string, unknown>): string[] {
-  return Object.entries(cfg)
-    .filter(([k, v]) => !CONFIG_HIDDEN.has(k) && (typeof v === "string" || typeof v === "boolean"))
-    .map(([k]) => k);
+/** Opens the agent's live sandbox chat in a new tab, scoped to this tenant
+ *  + agent, so the merchant can smoke-test their config immediately. */
+function testChatHref(tenantId: string, slug: string): string {
+  return `/atlas?tenant=${encodeURIComponent(tenantId)}&agent=${encodeURIComponent(slug)}`;
 }
 
-function labelFor(key: string): string {
-  return key.replace(/[_-]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function InstallConfigDialog({
+function AgentDrawer({
+  tenantId,
   agent,
-  pending,
-  error,
-  onCancel,
-  onSubmit,
+  market,
+  onPatch,
+  patching,
+  onUninstall,
+  uninstalling,
 }: {
-  agent: MarketplaceAgent | null;
-  pending: boolean;
-  error?: string;
-  onCancel: () => void;
-  onSubmit: (config: Record<string, unknown>) => void;
+  tenantId: string;
+  agent: InstalledAgent;
+  market: MarketplaceAgent | undefined;
+  onPatch: (body: { enabled?: boolean; config?: Record<string, unknown> }) => void;
+  patching: boolean;
+  onUninstall: () => void;
+  uninstalling: boolean;
 }) {
-  const keys = agent ? editableConfigKeys(agent.default_config) : [];
-  // Local editable copy, seeded from defaults each time a new agent opens.
-  const [values, setValues] = useState<Record<string, unknown>>({});
-  const [seededFor, setSeededFor] = useState<string | null>(null);
-  if (agent && seededFor !== agent.slug) {
-    setSeededFor(agent.slug);
-    setValues(
-      Object.fromEntries(keys.map((k) => [k, agent.default_config[k]])),
-    );
-  }
+  const schema = market?.config_schema;
+  const hasSchema = !!schema && Object.keys(schema).length > 0;
 
   return (
-    <Dialog open={!!agent} onOpenChange={(o) => !o && onCancel()}>
-      {agent && (
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Install {agent.display_name}</DialogTitle>
-            <DialogDescription>
-              Set defaults for this agent. You can change these later in its settings.
-            </DialogDescription>
-          </DialogHeader>
+    <DrawerContent size="md">
+      <DrawerHeader
+        title={market?.display_name ?? agent.slug}
+        subtitle={agent.slug}
+        badge={
+          <Badge tone={agent.enabled ? "ok" : "neutral"}>
+            {agent.enabled ? "enabled" : "disabled"}
+          </Badge>
+        }
+      />
+      <DrawerBody className="space-y-4">
+        {market && <p className="text-[13px] text-[color:var(--color-g-ink)]">{market.description}</p>}
 
-          <div className="grid gap-4">
-            {keys.map((k) => {
-              const v = values[k];
-              if (typeof agent.default_config[k] === "boolean") {
-                return (
-                  <label key={k} className="flex items-center justify-between gap-3 text-sm text-ink-700">
-                    <span className="font-medium">{labelFor(k)}</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(v)}
-                      onChange={(e) => setValues((s) => ({ ...s, [k]: e.target.checked }))}
-                      className="size-4 accent-[color:var(--color-iri-violet)]"
-                    />
-                  </label>
-                );
-              }
-              return (
-                <Field key={k}>
-                  <FieldLabel htmlFor={`cfg-${k}`}>{labelFor(k)}</FieldLabel>
-                  <FieldInput
-                    id={`cfg-${k}`}
-                    value={String(v ?? "")}
-                    onChange={(e) => setValues((s) => ({ ...s, [k]: e.target.value }))}
-                  />
-                </Field>
-              );
-            })}
-            {keys.length === 0 && (
-              <FieldHint>No configuration needed — installs with sensible defaults.</FieldHint>
-            )}
-            {error && (
-              <p className="flex items-start gap-1.5 text-[12.5px] text-rust">
-                <AlertCircle className="size-4 shrink-0 mt-px" />
-                {error}
-              </p>
+        <a
+          href={testChatHref(tenantId, agent.slug)}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--color-g-blue)]/40 bg-[color:var(--color-g-blue-tint)] px-3 py-1.5 text-[12.5px] font-medium text-[color:var(--color-g-blue)] transition-colors hover:brightness-95"
+        >
+          <ExternalLink className="size-3.5" />
+          Test in chat
+        </a>
+
+        <section>
+          <h3 className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] mb-1.5">Tools</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {(market?.tools ?? []).map((t) => (
+              <code
+                key={t}
+                className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-[color:var(--color-g-canvas-2)] text-[color:var(--color-g-ink)] border border-[color:var(--color-g-line)]"
+              >
+                {t}
+              </code>
+            ))}
+            {(!market || market.tools.length === 0) && (
+              <span className="text-[12px] text-[color:var(--color-g-ink-2)]">(none — one-shot skill)</span>
             )}
           </div>
+        </section>
 
-          <DialogFooter>
-            <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={() => onSubmit(values)} disabled={pending}>
-              {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-              {pending ? "Installing…" : "Install"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      )}
-    </Dialog>
+        <section>
+          <h3 className="text-[11px] uppercase tracking-wider text-[color:var(--color-g-ink-2)] mb-1.5">Config</h3>
+          {hasSchema ? (
+            // Keyed by the current config so a save round-trip re-seeds the
+            // editor from fresh data without a setState-in-effect.
+            <ConfigSection
+              key={JSON.stringify(agent.config ?? {})}
+              schema={schema!}
+              initial={agent.config ?? {}}
+              onSave={(config) => onPatch({ config })}
+              saving={patching}
+            />
+          ) : (
+            <p className="text-[12.5px] text-[color:var(--color-g-ink-2)]">
+              This agent has no configurable options.
+            </p>
+          )}
+        </section>
+
+        <section className="text-[12.5px] text-[color:var(--color-g-ink-2)]">
+          Installed {absoluteFromSeconds(agent.installed_at)} · {agent.conversation_count} conversations · last used {agent.last_used_at ? relativeFromSeconds(agent.last_used_at) : "never"}.
+        </section>
+      </DrawerBody>
+      <DrawerFooter>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onPatch({ enabled: !agent.enabled })}
+          disabled={patching}
+        >
+          <Power className="size-3.5" />
+          {agent.enabled ? "Disable" : "Enable"}
+        </Button>
+        <Button variant="danger" size="sm" onClick={onUninstall} disabled={uninstalling}>
+          <Trash2 className="size-3.5" />
+          Uninstall
+        </Button>
+      </DrawerFooter>
+    </DrawerContent>
+  );
+}
+
+/** Editable config form + Save button, remounted per config identity so it
+ *  seeds cleanly from fresh data without a setState-in-effect. */
+function ConfigSection({
+  schema,
+  initial,
+  onSave,
+  saving,
+}: {
+  schema: ConfigSchema;
+  initial: Record<string, unknown>;
+  onSave: (config: Record<string, unknown>) => void;
+  saving: boolean;
+}) {
+  const [config, setConfig] = useState<Record<string, unknown>>(initial);
+  const dirty = JSON.stringify(config) !== JSON.stringify(initial);
+  return (
+    <div className="space-y-3">
+      <AgentConfigForm schema={schema} value={config} onChange={setConfig} tone="light" />
+      <Button
+        variant="solid"
+        size="sm"
+        onClick={() => onSave(config)}
+        disabled={!dirty || saving}
+      >
+        <Save className="size-3.5" />
+        {saving ? "Saving…" : "Save config"}
+      </Button>
+    </div>
   );
 }
 
@@ -445,9 +412,22 @@ function MarketplaceCard({
   installed: boolean;
   installing: boolean;
   error?: string;
-  onInstall: () => void;
+  onInstall: (config?: Record<string, unknown>) => void;
 }) {
   const comingSoon = m.available === false;
+  const hasSchema = !!m.config_schema && Object.keys(m.config_schema).length > 0;
+  const [configuring, setConfiguring] = useState(false);
+  const [config, setConfig] = useState<Record<string, unknown>>({});
+
+  const startInstall = () => {
+    if (hasSchema) {
+      setConfig(initFromSchema(m.config_schema));
+      setConfiguring(true);
+    } else {
+      onInstall();
+    }
+  };
+
   return (
     <li
       className={cn(
@@ -495,7 +475,7 @@ function MarketplaceCard({
               Coming soon
             </span>
           ) : (
-            <Button size="sm" variant="solid" onClick={onInstall} disabled={installing}>
+            <Button size="sm" variant="solid" onClick={startInstall} disabled={installing || configuring}>
               {installing ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
               {installing ? "Installing…" : "Install"}
             </Button>
@@ -503,12 +483,44 @@ function MarketplaceCard({
         </div>
       </div>
 
+      {configuring && hasSchema && (
+        <div className="mt-3 border-t border-[color:var(--color-g-line)] pt-3">
+          <AgentConfigForm
+            schema={m.config_schema!}
+            value={config}
+            onChange={setConfig}
+            tone="light"
+          />
+          <div className="mt-3 flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="solid"
+              onClick={() => {
+                onInstall(config);
+                setConfiguring(false);
+              }}
+              disabled={installing}
+            >
+              <Plus className="size-3.5" />
+              Install with config
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfiguring(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
       {error && !installed && (
         <p className="mt-2 flex items-start gap-1.5 text-[12px] text-[color:var(--color-g-red)]">
           <AlertCircle className="size-3.5 shrink-0 mt-px" />
           <span className="min-w-0">
             {error}{" "}
-            <button type="button" onClick={onInstall} className="underline underline-offset-2 hover:text-rust/80">
+            <button
+              type="button"
+              onClick={() => onInstall()}
+              className="underline underline-offset-2 hover:opacity-80"
+            >
               Retry
             </button>
           </span>

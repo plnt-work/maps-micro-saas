@@ -14,6 +14,7 @@ import { Navigate, useSearchParams } from "react-router-dom";
 import { ClaimStep } from "../features/onboard/ClaimStep";
 import { DoneStep } from "../features/onboard/DoneStep";
 import { InstallStep } from "../features/onboard/InstallStep";
+import { LocationStep } from "../features/onboard/LocationStep";
 import { MenuStep } from "../features/onboard/MenuStep";
 import { SignInStep } from "../features/onboard/SignInStep";
 import { SlugStep } from "../features/onboard/SlugStep";
@@ -39,10 +40,11 @@ export default function Onboard() {
   const [business, setBusiness] = useState<ClaimedBusiness | null>(null);
   const [apiKey, setApiKey] = useState<string | null>(null);
 
+  const TENANT_STEPS: StepKey[] = ["location", "install", "menu", "done"];
   const go = (next: StepKey, tenant?: string) => {
     const p = new URLSearchParams({ step: next });
     const tid = tenant ?? tenantId;
-    if (tid && (next === "install" || next === "menu" || next === "done")) p.set("tenant", tid);
+    if (tid && TENANT_STEPS.includes(next)) p.set("tenant", tid);
     setParams(p);
   };
 
@@ -61,7 +63,7 @@ export default function Onboard() {
   const me = meQ.data ?? null;
   if (step !== "signin" && !me) return <Navigate to="/onboard?step=signin" replace />;
   if (step === "slug" && !business) return <Navigate to="/onboard?step=claim" replace />;
-  if ((step === "install" || step === "menu" || step === "done") && !tenantId)
+  if (TENANT_STEPS.includes(step) && !tenantId)
     return <Navigate to="/onboard?step=claim" replace />;
 
   return (
@@ -80,9 +82,12 @@ export default function Onboard() {
           business={business}
           onCreated={(tid, key) => {
             setApiKey(key);
-            go("install", tid);
+            go("location", tid);
           }}
         />
+      )}
+      {step === "location" && tenantId && (
+        <LocationStep tenantId={tenantId} business={business} onDone={() => go("install")} />
       )}
       {step === "install" && tenantId && (
         <InstallStep tenantId={tenantId} apiKey={apiKey} onInstalled={() => go("menu")} />

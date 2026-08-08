@@ -42,6 +42,8 @@ const src = LIVE_MODE
       install: live.installAgent,
       patch: live.patchAgent,
       uninstall: live.uninstallAgent,
+      business: live.getBusiness,
+      patchBusiness: live.patchBusiness,
       notifications: live.listNotifications,
       markRead: live.markNotificationsRead,
       // Real Merchant Home payload — GET /overview. NEVER the mock in
@@ -60,6 +62,8 @@ const src = LIVE_MODE
       install: mock.mockInstallAgent,
       patch: mock.mockPatchAgent,
       uninstall: mock.mockUninstallAgent,
+      business: mock.mockGetBusiness,
+      patchBusiness: mock.mockPatchBusiness,
       notifications: mock.mockListNotifications,
       markRead: mock.mockMarkNotificationsRead,
       overview: mock.mockOverview,
@@ -212,7 +216,12 @@ export interface InstallVars {
 export function useInstallAgent(tenantId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ slug, config }: InstallVars) => src.install(tenantId!, slug, config),
+    // Accept either a bare slug (no-config install from onboarding) or the
+    // full InstallVars object (config-carrying install from AgentsTab).
+    mutationFn: (arg: string | InstallVars) => {
+      const { slug, config } = typeof arg === "string" ? { slug: arg, config: undefined } : arg;
+      return src.install(tenantId!, slug, config);
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["installed-agents", tenantId] });
     },
@@ -236,6 +245,29 @@ export function useUninstallAgent(tenantId: string | null) {
     mutationFn: (slug: string) => src.uninstall(tenantId!, slug),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["installed-agents", tenantId] });
+    },
+  });
+}
+
+/* ─── Business (location + address) ─────────────────────────────── */
+
+export function useBusiness(tenantId: string | null) {
+  return useQuery<live.Business>({
+    queryKey: ["business", tenantId],
+    queryFn: () => src.business(tenantId!),
+    enabled: !!tenantId,
+    staleTime: STALE.med,
+    retry: false,
+  });
+}
+
+export function usePatchBusiness(tenantId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { lat?: number; lng?: number; address?: string }) =>
+      src.patchBusiness(tenantId!, body),
+    onSuccess: (updated) => {
+      qc.setQueryData(["business", tenantId], updated);
     },
   });
 }

@@ -138,3 +138,32 @@ export interface InstallRequest {
 export function installFirstAgent(body: InstallRequest): Promise<unknown> {
   return post<unknown>("/install", body);
 }
+
+/* ─── location (manual map pin) ─────────────────────────────────── */
+
+export interface LocationRequest {
+  tenant_id: string;
+  lat: number;
+  lng: number;
+}
+
+/** POST the map pin the merchant dropped/adjusted. Onboard cookie auth. */
+export function saveOnboardLocation(body: LocationRequest): Promise<unknown> {
+  return post<unknown>("/location", body);
+}
+
+/* ─── marketplace catalog (onboarding multi-select) ─────────────── */
+
+export interface OnboardCatalogAgent {
+  slug: string;
+  display_name: string;
+  description: string;
+  vertical: string;
+  config_schema?: import("./admin-v2").ConfigSchema;
+  default_config?: Record<string, unknown>;
+  available?: boolean;
+}
+
+export interface OnboardCatalogResponse {
+  agents: OnboardCatalogAgent[];
+}

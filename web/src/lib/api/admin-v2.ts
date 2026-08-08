@@ -166,16 +166,24 @@ export async function listSessions(
   return r.json();
 }
 
+/**
+ * A single rendered turn. The Phase-1 transcript endpoint returns the
+ * conversation as human-readable lines (not the raw step trace):
+ *   { business: { name }, transcript: [{ role, text, ts }] }
+ * `role` is one of user | agent | system (agent == the synthesizer's `say`).
+ * `ts` is unix seconds. `action`, when present, is the inline card payload
+ * (offer_slots / booking_confirmed / …) so the drawer can preview it.
+ */
 export interface TranscriptEntry {
-  seq: number;
   role: string;
-  content: Record<string, unknown>;
-  action?: Record<string, unknown> | null;
+  text: string;
   /** Unix seconds. */
-  at: number;
+  ts: number;
+  action?: Record<string, unknown> | null;
 }
 
 export interface TranscriptResponse {
+  business: { name: string } | null;
   transcript: TranscriptEntry[];
 }
 
@@ -278,6 +286,33 @@ export async function getUser(tenantId: string, userId: string): Promise<UserDet
 
 /* ─── Marketplace + installed agents ────────────────────────────── */
 
+/**
+ * Config-schema field descriptors (JSON-Schema-ish, from each skill.toml).
+ * The install/drawer forms render these into real inputs. Field types:
+ *   - number / text          : scalar inputs
+ *   - time-range             : per-weekday open_hours ({mon:[{open,close}],…})
+ *   - list                   : list-of-objects, each object described by `item`
+ * Unknown types degrade to a text input so an unrecognised field never
+ * blocks the form.
+ */
+export type ConfigFieldType = "number" | "text" | "time-range" | "list";
+
+export interface ConfigItemField {
+  key: string;
+  type: "number" | "text";
+  label: string;
+}
+
+export interface ConfigField {
+  type: ConfigFieldType;
+  label: string;
+  default?: unknown;
+  /** For type "list": the shape of each object in the list. */
+  item?: ConfigItemField[];
+}
+
+export type ConfigSchema = Record<string, ConfigField>;
+
 export interface MarketplaceAgent {
   slug: string;
   display_name: string;
@@ -285,6 +320,8 @@ export interface MarketplaceAgent {
   vertical: string;
   tools: string[];
   default_config: Record<string, unknown>;
+  /** Field→descriptor map rendered as the install/edit form (Phase 1). */
+  config_schema?: ConfigSchema;
   /** Bundle version the catalog would install (semver). */
   version?: string;
   /** false = coming-soon; install returns 409. Absent = installable. */
@@ -375,6 +412,39 @@ export async function uninstallAgent(tenantId: string, slug: string): Promise<vo
     { method: "DELETE", headers: headers() },
   );
   if (!r.ok && r.status !== 404) throw new Error(`uninstallAgent ${r.status}`);
+}
+
+/* ─── Business (location + address) ─────────────────────────────── */
+
+export interface Business {
+  name: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+/** GET the tenant's business record. Falls back gracefully (the caller
+ *  treats a 404 as "no business row yet" → empty location card). */
+export async function getBusiness(tenantId: string): Promise<Business> {
+  const r = await fetch(
+    `${BASE}/tenants/${encodeURIComponent(tenantId)}/business`,
+    { headers: headers() },
+  );
+  if (!r.ok) throw new Error(`getBusiness ${r.status}`);
+  return r.json();
+}
+
+/** PATCH lat/lng/address. Returns the updated business. */
+export async function patchBusiness(
+  tenantId: string,
+  body: { lat?: number; lng?: number; address?: string },
+): Promise<Business> {
+  const r = await fetch(
+    `${BASE}/tenants/${encodeURIComponent(tenantId)}/business`,
+    { method: "PATCH", headers: headers(), body: JSON.stringify(body) },
+  );
+  if (!r.ok) throw new Error(`patchBusiness ${r.status}: ${await r.text()}`);
+  return r.json();
 }
 
 /* ─── Docs (menu upload — slice 8 backend, slice 6 merchant auth) ── */
