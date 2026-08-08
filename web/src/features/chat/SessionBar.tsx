@@ -1,10 +1,9 @@
 /**
  * SessionBar — the small bar at the bottom of the right rail that surfaces
- * the WS pill, geolocation pill, "+ new" session rotation, and the operator
- * console link. Kept tight and Google-product-like, not chatty.
+ * the WS pill, geolocation pill, and the "+ new" session rotation. Kept tight
+ * and Google-product-like, not chatty. Global navigation (the console link)
+ * moved up to the shared <AppNav> at the top of the page (FE-A3).
  */
-import { Link } from "react-router-dom";
-
 import { cn } from "@/lib/cn";
 
 import type { Status } from "./useWsChat";
@@ -59,10 +58,6 @@ export default function SessionBar({
       <span className="text-ink-100 truncate" title={tenantId}>
         {tenantId}
       </span>
-      <span className="text-ink-100">·</span>
-      <Link to="/console" className="text-ink-200 hover:text-ink-700 transition-colors">
-        console →
-      </Link>
     </div>
   );
 }

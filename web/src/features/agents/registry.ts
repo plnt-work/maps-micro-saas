@@ -1,17 +1,26 @@
 /**
- * Agent registry — the small fixed set of micro-agents the right rail can
- * mount per business. Each business's vertical maps to a default agent in
- * features/places/verticals.ts; the AgentStrip surfaces the rest as a
- * segmented control so the user can pivot mid-conversation.
+ * Agent registry — display metadata for the micro-agents the right rail can
+ * mount per business.
+ *
+ * As of FE-A3 the *set* of agents shown on /atlas comes from the tenant's
+ * storefront (`/v1/tenants/{tid}/storefront` → `agents[]`), not this file.
+ * The registry now serves one job: presentation. Each known slug maps to a
+ * label / hint / placeholder / prompt-chips bundle. Storefront agents are
+ * joined against it via `agentDisplayFor`; a slug the registry doesn't know
+ * still renders with a sensible default derived from the slug string.
  *
  * The `slug` is what gets serialized into the outgoing message envelope
- *   `[biz:<place_id> agent:<slug>] <user text>`
- * so the backend MA stream can route to the right micro-agent worker. Keep
- * the slug stable across UI rewrites.
+ *   `[biz:<biz_id> agent:<slug>] <user text>`
+ * so the backend MA stream can route to the right micro-agent worker. It is
+ * a passthrough string — keep it stable and never rewrite it in the UI.
  */
 import type { Vertical } from "../places/types";
 
-export type AgentSlug =
+/** Slugs the local registry carries rich display metadata for. Real tenant
+ *  storefronts may ship arbitrary slugs (e.g. `booking-restaurant`); those
+ *  still render via `agentDisplayFor` with a slug-derived default. This union
+ *  is only the "known" set, not the runtime type. */
+export type KnownAgentSlug =
   | "reservations"
   | "appointments"
   | "menu"
@@ -19,12 +28,16 @@ export type AgentSlug =
   | "membership"
   | "concierge";
 
+/** Any agent slug — known-in-registry or backend-defined. The envelope
+ *  serializes it verbatim, so it must stay a passthrough string. */
+export type AgentSlug = string;
+
 export interface AgentDef {
   slug: AgentSlug;
   label: string;
   /** One-line description shown in the strip tooltip. */
   hint: string;
-  /** Which verticals this agent applies to. */
+  /** Which verticals this agent applies to (for the local-seed fallback). */
   verticals: Vertical[];
   /** Composer placeholder text shown when this agent is active. */
   placeholder: string;
@@ -115,14 +128,54 @@ export const AGENTS: AgentDef[] = [
   },
 ];
 
-const BY_SLUG: Record<AgentSlug, AgentDef> = Object.fromEntries(
+const BY_SLUG: Record<string, AgentDef> = Object.fromEntries(
   AGENTS.map((a) => [a.slug, a]),
-) as Record<AgentSlug, AgentDef>;
+);
 
+/** Local-seed vertical → applicable agents (used only by the sample-business
+ *  fallback path when the storefront endpoint is unavailable). */
 export function agentsFor(vertical: Vertical): AgentDef[] {
   return AGENTS.filter((a) => a.verticals.includes(vertical));
 }
 
-export function agentBySlug(slug: AgentSlug): AgentDef {
+/** Registry lookup for a known slug, or undefined for a backend-only one. */
+export function agentBySlug(slug: AgentSlug): AgentDef | undefined {
   return BY_SLUG[slug];
+}
+
+/**
+ * Presentation for any storefront agent slug. Known slugs use the rich
+ * registry entry; unknown ones get a clean default — a Title-Cased label
+ * derived from the slug, a generic hint, and the optional backend
+ * `display_name` override. Never returns undefined so the strip + chat can
+ * render every installed agent, wired or not.
+ */
+export function agentDisplayFor(
+  slug: AgentSlug,
+  displayName?: string,
+): AgentDef {
+  const known = BY_SLUG[slug];
+  if (known) {
+    // Honor a backend display_name override if one was provided, else the
+    // registry label. Everything else (hint/prompts/placeholder) comes from
+    // the registry since the backend doesn't ship those.
+    return displayName ? { ...known, label: displayName } : known;
+  }
+  return {
+    slug,
+    label: displayName || titleCase(slug),
+    hint: "Ask this agent anything about the business.",
+    verticals: [],
+    placeholder: "Type a message…",
+    prompts: [],
+  };
+}
+
+/** `booking-restaurant` → `Booking Restaurant`. */
+function titleCase(slug: string): string {
+  return slug
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
 }
