@@ -130,6 +130,19 @@ async def run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
         reset_current_tenant(token)
 
 
+@activity.defn(name="installed_agents")
+async def installed_agents(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Return the tenant's installed + enabled agent slugs.
+
+    Filesystem read (bundles under the tenant's agents_dir) — the workflow
+    can't touch disk, so dispatch routing goes through this Activity.
+    """
+    from microagents.loader import installed_enabled_slugs
+
+    tenant_id = str(req_dict.get("tenant_id") or "")
+    return {"slugs": installed_enabled_slugs(tenant_id)}
+
+
 @activity.defn(name="notify_booking")
 async def notify_booking(req_dict: dict[str, Any]) -> dict[str, Any]:
     """Saga step — dispatches the `notify_send` tool directly (no LLM).

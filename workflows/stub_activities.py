@@ -193,7 +193,11 @@ def _stub_compute(req_dict: dict[str, Any]) -> dict[str, Any]:
             "steps": 1,
         }
 
-    if role == "synthesize_response":
+    # synthesize_response and the booking-voice bundles (restaurant / salon /
+    # clinic) share the {user_message, trace} → {say, action} contract, so the
+    # stub synthesizes identically for all of them.
+    if role in ("synthesize_response", "booking-restaurant", "booking-salon",
+                "intake-clinic"):
         return {"role": role, "output": _stub_synthesize(inputs), "steps": 1}
 
     if role == "enquiry-generic":
@@ -266,6 +270,16 @@ def _stub_compute(req_dict: dict[str, Any]) -> dict[str, Any]:
         }
 
     return {"role": role, "output": {}, "error": f"unknown role {role!r}"}
+
+
+@activity.defn(name="installed_agents")
+async def stub_installed_agents(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Same filesystem read as production — bundles are real on disk even in
+    stub mode, so dispatch routing behaves identically under tests."""
+    from microagents.loader import installed_enabled_slugs
+
+    tenant_id = str(req_dict.get("tenant_id") or "")
+    return {"slugs": installed_enabled_slugs(tenant_id)}
 
 
 @activity.defn(name="notify_booking")
