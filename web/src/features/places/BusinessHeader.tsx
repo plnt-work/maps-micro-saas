@@ -24,6 +24,7 @@ import { Phone, Globe, MapPin } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
+import { cn } from "@/lib/cn";
 
 import type { Business } from "./types";
 import { metaFor } from "./verticals";
@@ -34,6 +35,9 @@ interface Props {
 
 export default function BusinessHeader({ business }: Props) {
   const meta = metaFor(business.vertical);
+  const hasRating =
+    typeof business.rating === "number" &&
+    typeof business.user_ratings === "number";
   const dirHref = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
     `${business.lat},${business.lng}`,
   )}&destination_place_id=${encodeURIComponent(business.place_id)}`;
@@ -63,11 +67,18 @@ export default function BusinessHeader({ business }: Props) {
       </h2>
 
       <div className="mt-1 flex items-center gap-2 flex-wrap text-[12.5px] text-ink-200">
-        <span className="font-mono">★ {business.rating.toFixed(1)}</span>
-        <span>·</span>
-        <span>{business.user_ratings.toLocaleString()} reviews</span>
+        {hasRating && (
+          <>
+            <span className="font-mono">★ {business.rating!.toFixed(1)}</span>
+            <span>·</span>
+            <span>{business.user_ratings!.toLocaleString()} reviews</span>
+          </>
+        )}
         <span
-          className="ml-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium uppercase tracking-wide"
+          className={cn(
+            "px-2 py-0.5 rounded-full text-[10.5px] font-medium uppercase tracking-wide",
+            hasRating && "ml-1",
+          )}
           style={{ background: `${meta.color}1a`, color: meta.border }}
         >
           {meta.label.slice(0, -1)}
@@ -78,6 +89,12 @@ export default function BusinessHeader({ business }: Props) {
         <div className="mt-1 text-[12px] text-ink-100">{business.hours}</div>
       )}
       <div className="mt-0.5 text-[12px] text-ink-100">{business.address}</div>
+
+      {business.noLocation && (
+        <div className="mt-1.5 text-[11.5px] text-ink-100">
+          No map location set for this business yet.
+        </div>
+      )}
 
       <div className="mt-3 flex gap-2">
         {business.phone && (
@@ -106,12 +123,14 @@ export default function BusinessHeader({ business }: Props) {
             <TooltipContent>{business.web}</TooltipContent>
           </Tooltip>
         )}
-        <Button asChild size="sm" variant="outline">
-          <a href={dirHref} target="_blank" rel="noreferrer noopener">
-            <MapPin className="size-3.5" />
-            <span>Directions</span>
-          </a>
-        </Button>
+        {!business.noLocation && (
+          <Button asChild size="sm" variant="outline">
+            <a href={dirHref} target="_blank" rel="noreferrer noopener">
+              <MapPin className="size-3.5" />
+              <span>Directions</span>
+            </a>
+          </Button>
+        )}
       </div>
     </header>
   );

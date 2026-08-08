@@ -1,21 +1,31 @@
 /**
  * Atlas — the consumer surface.
  *
- * Layout (FE-P2):
+ * Layout (FE-A3):
  *
- *   ┌────────────────────────────────────┬──────────────────┐
- *   │                                    │ BusinessHeader   │
- *   │   <Map> from @vis.gl/react-google- │                  │
- *   │   maps fills the left column.      │ AgentStrip       │
- *   │                                    │                  │
- *   │   Floating MapSearch panel pinned  │ ChatPanel        │
- *   │   top-left (search + chips).       │  (scoped to biz  │
- *   │                                    │   + agent)       │
- *   │   AdvancedMarker per Business,     │                  │
- *   │   Pin colored by vertical.         │ SessionBar       │
- *   └────────────────────────────────────┴──────────────────┘
+ *   ┌──────────────────────────────────────────────────────────┐
+ *   │ AppNav (global)                                           │
+ *   ├────────────────────────────────────┬─────────────────────┤
+ *   │                                    │ BusinessHeader      │
+ *   │   <Map> from @vis.gl/react-google- │                     │
+ *   │   maps fills the left column.      │ AgentStrip          │
+ *   │                                    │                     │
+ *   │   Floating MapSearch panel pinned  │ ChatPanel           │
+ *   │   top-left (search + chips).       │  (scoped to biz     │
+ *   │                                    │   + agent)          │
+ *   │   AdvancedMarker per Business,     │                     │
+ *   │   Pin colored by vertical.         │ SessionBar          │
+ *   └────────────────────────────────────┴─────────────────────┘
  *
  * Right rail is fixed-width (420px); the map gets every remaining pixel.
+ *
+ * Per-tenant storefront (FE-A3): the primary business + the agent set come
+ * from `GET /v1/tenants/{tid}/storefront`, resolved via `useStorefront`. When
+ * a tenant has a claimed business we render that as the single primary pin,
+ * center on it, and drive the AgentStrip from its installed+enabled agents.
+ * `SAMPLE_BUSINESSES` is kept ONLY as an explicit fallback (endpoint down, or
+ * the tenant hasn't claimed a business) and is surfaced as such — never faked
+ * as the tenant's real data.
  *
  * One WS connection lives at this level so swapping the selected business
  * or agent doesn't tear down replies; the envelope on each send is what
@@ -23,6 +33,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import AppNav from "../components/AppNav";
 import MapSurface from "../features/places/MapSurface";
 import MapSearch from "../features/places/MapSearch";
 import BusinessHeader from "../features/places/BusinessHeader";
@@ -37,13 +48,43 @@ import { useWsChat, type TimelineItem } from "../features/chat/useWsChat";
 import { SAMPLE_BUSINESSES } from "../features/places/sample-businesses";
 import type { Business, Vertical } from "../features/places/types";
 import { metaFor } from "../features/places/verticals";
-import { agentBySlug, agentsFor, type AgentSlug } from "../features/agents/registry";
+import { businessFromStorefront } from "../features/places/storefront-adapter";
+import {
+  agentDisplayFor,
+  agentsFor,
+  type AgentDef,
+  type AgentSlug,
+} from "../features/agents/registry";
+import { useStorefront } from "../lib/queries/storefront";
 import { resolveTenant } from "../lib/tenant";
 
 export default function Atlas() {
   // ?tenant= > subdomain > VITE_DEFAULT_TENANT. Stable for the page's
   // lifetime (query/hostname don't change under the router here).
   const [tenantId] = useState<string>(() => resolveTenant());
+
+  // ─── storefront (per-tenant business + installed agents) ─────────────
+  const store = useStorefront(tenantId);
+
+  // The tenant's real business, adapted to the app's Business shape. Null
+  // when the tenant hasn't claimed one or the endpoint is unavailable.
+  const storefrontBusiness = useMemo<Business | null>(() => {
+    const b = store.data?.business;
+    if (!b) return null;
+    return businessFromStorefront(b, tenantId);
+  }, [store.data, tenantId]);
+
+  // Installed+enabled agents, display-joined against the local registry.
+  const storefrontAgents = useMemo<AgentDef[]>(() => {
+    const agents = store.data?.agents ?? [];
+    return agents.map((a) => agentDisplayFor(a.slug, a.display_name));
+  }, [store.data]);
+
+  const usingStorefront = !!storefrontBusiness;
+  // Fallback mode = we couldn't load a real business (error, still loading
+  // with no data, or tenant hasn't claimed one). The seed is surfaced as an
+  // explicit demo, not passed off as the tenant's data.
+  const fallbackActive = !usingStorefront;
 
   // ─── identity ──────────────────────────────────────────────────────
   // `useState` with a lazy initializer is React's pure way to do
@@ -106,40 +147,63 @@ export default function Atlas() {
     );
   }, []);
 
-  // ─── filters ───────────────────────────────────────────────────────
+  // ─── filters (fallback/seed only) ────────────────────────────────────
   const [query, setQuery] = useState("");
   const [verticalFilter, setVerticalFilter] = useState<Vertical | null>(null);
 
-  const filtered = useMemo(() => {
+  // Map dataset. Real storefront → the tenant's single business (skip the
+  // pin when it has no coords). Fallback → the local seed, filtered by the
+  // MapSearch chips/query.
+  const businesses = useMemo<Business[]>(() => {
+    if (usingStorefront) {
+      return storefrontBusiness && !storefrontBusiness.noLocation
+        ? [storefrontBusiness]
+        : [];
+    }
     const q = query.trim().toLowerCase();
     return SAMPLE_BUSINESSES.filter((b) => {
       if (verticalFilter && b.vertical !== verticalFilter) return false;
       if (q && !b.display_name.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [query, verticalFilter]);
+  }, [usingStorefront, storefrontBusiness, query, verticalFilter]);
 
-  // Effective selection: the user's selectedId, clamped to whatever's
-  // currently in the filtered list. Derived in render (no effect) so the
-  // selection auto-clears when chip changes hide it but doesn't leak a
-  // stale ref into state.
+  // Effective selection: in storefront mode the rail always opens on the
+  // tenant's real business (derived, no click needed — even when it's
+  // locationless and thus has no map pin); otherwise the user's map pick
+  // clamped to the filtered seed.
   const selected: Business | null = useMemo(() => {
+    if (usingStorefront) return storefrontBusiness;
     if (!selectedId) return null;
-    return filtered.find((b) => b.place_id === selectedId) || null;
-  }, [filtered, selectedId]);
+    return businesses.find((b) => b.place_id === selectedId) || null;
+  }, [usingStorefront, storefrontBusiness, businesses, selectedId]);
 
-  // Effective agent: the user's pick, clamped to the agents valid for the
-  // selected business's vertical; default-for-vertical if their pick is
-  // stale. Also derived; the underlying `agentSelection` state only holds
-  // intent.
+  // Agents available for the current selection. Storefront mode → the
+  // tenant's installed agents; fallback seed → the vertical's registry
+  // agents (display-joined so the demo keeps working).
+  const agentOptions: AgentDef[] = useMemo(() => {
+    if (!selected) return [];
+    if (usingStorefront) return storefrontAgents;
+    return agentsFor(selected.vertical);
+  }, [selected, usingStorefront, storefrontAgents]);
+
+  // Effective agent slug: the user's pick clamped to the available set;
+  // first option (or the vertical default for the seed) otherwise. Derived;
+  // `agentSelection` only holds intent.
   const agentSlug: AgentSlug | null = useMemo(() => {
-    if (!selected) return null;
-    const valid = agentsFor(selected.vertical);
-    if (agentSelection && valid.some((a) => a.slug === agentSelection)) {
+    if (!selected || agentOptions.length === 0) return null;
+    if (agentSelection && agentOptions.some((a) => a.slug === agentSelection)) {
       return agentSelection;
     }
-    return metaFor(selected.vertical).defaultAgent;
-  }, [selected, agentSelection]);
+    if (usingStorefront) return agentOptions[0].slug;
+    const def = metaFor(selected.vertical).defaultAgent;
+    return agentOptions.some((a) => a.slug === def) ? def : agentOptions[0].slug;
+  }, [selected, agentOptions, agentSelection, usingStorefront]);
+
+  const activeAgent: AgentDef | null = useMemo(() => {
+    if (!agentSlug) return null;
+    return agentOptions.find((a) => a.slug === agentSlug) || null;
+  }, [agentOptions, agentSlug]);
 
   const onSelect = useCallback((id: string) => setSelectedId(id), []);
 
@@ -217,7 +281,8 @@ export default function Atlas() {
   const [dismissedBannerSig, setDismissedBannerSig] = useState<string | null>(null);
   const searchAction = action?.kind === "search_results" ? action : null;
   const bannerSig = searchAction ? searchAction.place_ids.slice().sort().join(",") : null;
-  const showBanner = !selectedId && !!searchAction && bannerSig !== dismissedBannerSig;
+  const showBanner =
+    !usingStorefront && !selectedId && !!searchAction && bannerSig !== dismissedBannerSig;
   const highlightedPlaceIds = useMemo(
     () => (showBanner && searchAction ? new Set(searchAction.place_ids) : undefined),
     [showBanner, searchAction],
@@ -242,71 +307,151 @@ export default function Atlas() {
     setQuery("");
   }, [bannerSig]);
 
+  // Storefront still resolving on first paint → show a loading rail rather
+  // than flashing the seed and then swapping it out.
+  const storefrontLoading = store.isLoading;
+  // Tenant loaded a storefront but hasn't claimed a business.
+  const storefrontClaimedNothing = !storefrontLoading && !store.isError && store.data && !store.data.business;
+
   return (
-    <div className="h-full grid grid-cols-[1fr_420px] bg-paper-100 overflow-hidden">
-      {/* ─── LEFT: map ─── */}
-      <section className="relative min-w-0 bg-[var(--color-map-land)] overflow-hidden">
-        <MapSurface
-          businesses={filtered}
-          selectedId={selectedId}
-          onSelect={onSelect}
-          userLoc={userLoc}
-          highlightedPlaceIds={highlightedPlaceIds}
-        />
-        <MapSearch
-          query={query}
-          onQueryChange={setQuery}
-          vertical={verticalFilter}
-          onVerticalChange={setVerticalFilter}
-          resultCount={filtered.length}
-        />
-        {showBanner && searchAction && (
-          <SearchResultBanner
-            note={searchAction.note}
-            matches={bannerMatches}
-            onPick={setSelectedId}
-            onDismiss={dismissBanner}
+    <div className="h-full flex flex-col bg-paper-100 overflow-hidden">
+      <AppNav
+        active="atlas"
+        right={<span className="text-[12px] text-ink-200 truncate max-w-[160px]" title={tenantId}>{tenantId}</span>}
+      />
+
+      <div className="flex-1 min-h-0 grid grid-cols-[1fr_420px]">
+        {/* ─── LEFT: map ─── */}
+        <section className="relative min-w-0 bg-[var(--color-map-land)] overflow-hidden">
+          <MapSurface
+            businesses={businesses}
+            selectedId={selected?.place_id ?? selectedId}
+            onSelect={onSelect}
+            userLoc={userLoc}
+            highlightedPlaceIds={highlightedPlaceIds}
           />
-        )}
-      </section>
-
-      {/* ─── RIGHT: 420px rail ─── */}
-      <aside className="flex flex-col min-h-0 bg-white border-l border-paper-500/60">
-        {selected && agentSlug ? (
-          <>
-            <BusinessHeader business={selected} />
-            <BusinessDetails business={selected} onAsk={askAboutBusiness} />
-            <AgentStrip
-              vertical={selected.vertical}
-              active={agentSlug}
-              onPick={setAgentSelection}
+          {/* Search/filter chips only make sense against the multi-business
+              seed; a single-business storefront has nothing to filter. */}
+          {!usingStorefront && (
+            <MapSearch
+              query={query}
+              onQueryChange={setQuery}
+              vertical={verticalFilter}
+              onVerticalChange={setVerticalFilter}
+              resultCount={businesses.length}
             />
-            <ChatPanel
-              business={selected}
-              agent={agentBySlug(agentSlug)}
-              status={status}
-              items={items}
-              thinking={thinking}
-              action={action}
-              pendingBookingSlot={pendingBookingSlot}
-              onSendRaw={onSendRaw}
-              onPickSlot={pickSlot}
-              onPickSearchResult={setSelectedId}
+          )}
+          {fallbackActive && !storefrontLoading && (
+            <FallbackNotice claimedNothing={!!storefrontClaimedNothing} error={store.isError} />
+          )}
+          {showBanner && searchAction && (
+            <SearchResultBanner
+              note={searchAction.note}
+              matches={bannerMatches}
+              onPick={setSelectedId}
+              onDismiss={dismissBanner}
             />
-          </>
-        ) : (
-          <EmptyState />
-        )}
+          )}
+        </section>
 
-        <SessionBar
-          tenantId={tenantId}
-          status={status}
-          locStatus={locStatus}
-          userLoc={userLoc}
-          onNewSession={newSession}
-          onRequestLocation={requestLocation}
-        />
-      </aside>
+        {/* ─── RIGHT: 420px rail ─── */}
+        <aside className="flex flex-col min-h-0 bg-white border-l border-paper-500/60">
+          {storefrontLoading ? (
+            <RailLoading />
+          ) : selected && activeAgent && agentSlug ? (
+            <>
+              <BusinessHeader business={selected} />
+              <BusinessDetails business={selected} onAsk={askAboutBusiness} />
+              <AgentStrip
+                options={agentOptions}
+                active={agentSlug}
+                accent={metaFor(selected.vertical).color}
+                onPick={setAgentSelection}
+              />
+              <ChatPanel
+                business={selected}
+                agent={activeAgent}
+                status={status}
+                items={items}
+                thinking={thinking}
+                action={action}
+                pendingBookingSlot={pendingBookingSlot}
+                onSendRaw={onSendRaw}
+                onPickSlot={pickSlot}
+                onPickSearchResult={setSelectedId}
+              />
+            </>
+          ) : selected && agentOptions.length === 0 ? (
+            <>
+              <BusinessHeader business={selected} />
+              <NoAgentsState businessName={selected.display_name} />
+            </>
+          ) : (
+            <EmptyState />
+          )}
+
+          <SessionBar
+            tenantId={tenantId}
+            status={status}
+            locStatus={locStatus}
+            userLoc={userLoc}
+            onNewSession={newSession}
+            onRequestLocation={requestLocation}
+          />
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────── subviews ──────────────────────────── */
+
+/** Rail skeleton while the storefront request is in flight. */
+function RailLoading() {
+  return (
+    <div className="flex-1 min-h-0 p-4 space-y-3" aria-busy>
+      <div className="h-32 rounded-lg bg-paper-200 animate-pulse-soft" />
+      <div className="h-5 w-2/3 rounded bg-paper-200 animate-pulse-soft" />
+      <div className="h-3.5 w-1/2 rounded bg-paper-200 animate-pulse-soft" />
+      <div className="flex gap-2 pt-1">
+        <div className="h-7 w-20 rounded-full bg-paper-200 animate-pulse-soft" />
+        <div className="h-7 w-24 rounded-full bg-paper-200 animate-pulse-soft" />
+      </div>
+    </div>
+  );
+}
+
+/** Clean empty state when the tenant's business has zero installed agents. */
+function NoAgentsState({ businessName }: { businessName: string }) {
+  return (
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center p-6 gap-2">
+      <h3 className="text-base font-semibold text-ink-700">No agents yet</h3>
+      <p className="text-sm text-ink-100 max-w-[280px]">
+        {businessName} hasn&apos;t set up any agents yet. Once they install one
+        from the console, it&apos;ll show up here to chat with.
+      </p>
+    </div>
+  );
+}
+
+/** Small floating notice over the map when we're showing the demo seed
+ *  because the tenant's real storefront isn't available. Never dressed up
+ *  as the tenant's own data. */
+function FallbackNotice({
+  claimedNothing,
+  error,
+}: {
+  claimedNothing: boolean;
+  error: boolean;
+}) {
+  const msg = claimedNothing
+    ? "This tenant hasn't claimed a business yet — showing sample places."
+    : error
+    ? "Couldn't load this tenant's storefront — showing sample places."
+    : "Showing sample places.";
+  return (
+    <div className="absolute bottom-4 left-4 z-10 max-w-[320px] rounded-lg border border-paper-500 bg-white/90 px-3 py-2 text-[12px] text-ink-200 shadow-md backdrop-blur">
+      {msg}
     </div>
   );
 }

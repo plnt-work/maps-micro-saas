@@ -12,8 +12,18 @@ export interface Business {
   lat: number;
   lng: number;
   address: string;
-  rating: number;
-  user_ratings: number;
+  /** Rating fields are seed-only. A real per-tenant storefront business
+   *  arrives without them and BusinessHeader hides the rating row rather
+   *  than inventing numbers (no-vibe-code). */
+  rating?: number;
+  user_ratings?: number;
+  /** Where this record came from. `storefront` = the tenant's real claimed
+   *  business (map pin + header render it as primary); `seed` = the local
+   *  SAMPLE_BUSINESSES fallback shown when the storefront is unavailable. */
+  source?: "seed" | "storefront";
+  /** True when the storefront business has no usable lat/lng — the rail
+   *  shows a "no location yet" note and the map skips the pin. */
+  noLocation?: boolean;
   photo_uri?: string;
   /** Hero/carousel images. Sourced from Wikimedia Commons (preferred)
    *  or the venue's official site. Mobile renders these in VenueHero;
