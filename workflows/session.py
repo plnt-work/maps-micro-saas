@@ -647,10 +647,12 @@ def _business_as_best(business: dict[str, Any]) -> dict[str, Any] | None:
     name = str(business.get("name") or "").strip()
     if not name:
         return None
+    address = str(business.get("address") or business.get("neighborhood") or "")
     return {
         "name": name,
         "category": str(business.get("category") or ""),
-        "neighborhood": str(business.get("neighborhood") or business.get("address") or ""),
+        "address": address,
+        "neighborhood": str(business.get("neighborhood") or address or ""),
         "platform": str(business.get("platform") or ""),
     }
 
