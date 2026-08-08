@@ -13,6 +13,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import ConsoleShell from "../features/console/ConsoleShell";
+import AppNav from "../components/AppNav";
 import ProvisionDialog from "../components/console/ProvisionDialog";
 import { deleteTenant, listTenants, type TenantSummary } from "../api/admin";
 import { useOnboardMe } from "../lib/queries/onboard";
@@ -119,8 +120,11 @@ export default function Console() {
 
 function ConsolePanel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="theme-console grid h-full place-items-center bg-coal-700 text-coal-100">
-      <div className="flex flex-col items-center gap-2 text-[13px]">{children}</div>
+    <div className="theme-console h-full grid grid-rows-[auto_1fr] bg-coal-700 text-coal-100">
+      <AppNav active="console" />
+      <div className="grid place-items-center">
+        <div className="flex flex-col items-center gap-2 text-[13px]">{children}</div>
+      </div>
     </div>
   );
 }

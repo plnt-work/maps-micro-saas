@@ -190,22 +190,50 @@ const INSTALLED: InstalledAgent[] = AGENTS.slice(0, 4).map((a, i) => ({
   conversation_count: 12 + i * 7,
 }));
 
-const MARKETPLACE_AGENTS: MarketplaceAgent[] = AGENTS.map((a) => ({
-  slug: a.slug,
-  display_name: a.label,
-  description: a.hint,
-  vertical: a.verticals.join(","),
-  tools: a.slug === "reservations" || a.slug === "appointments"
-    ? ["check_availability", "create_booking", "cancel_booking"]
-    : a.slug === "menu" ? ["fetch_menu"]
-    : a.slug === "inventory" ? ["stock_query", "refill_request"]
-    : a.slug === "membership" ? ["plans_query", "signup"]
-    : ["lookup_hours", "lookup_address"],
-  default_config: {
-    confirm_before_mutation: true,
-    max_steps: 1,
+const MARKETPLACE_AGENTS: MarketplaceAgent[] = [
+  ...AGENTS.map((a): MarketplaceAgent => ({
+    slug: a.slug,
+    display_name: a.label,
+    description: a.hint,
+    vertical: a.verticals.join(","),
+    tools: a.slug === "reservations" || a.slug === "appointments"
+      ? ["check_availability", "create_booking", "cancel_booking"]
+      : a.slug === "menu" ? ["fetch_menu"]
+      : a.slug === "inventory" ? ["stock_query", "refill_request"]
+      : a.slug === "membership" ? ["plans_query", "signup"]
+      : ["lookup_hours", "lookup_address"],
+    default_config: {
+      confirm_before_mutation: true,
+      max_steps: 1,
+    },
+    version: "1.0.0",
+    available: true,
+  })),
+  // Coming-soon catalog entries (backend A1 flips these to available:true
+  // in parallel). The UI must render them as disabled "Coming soon", never
+  // a broken Install button that 409s. Keep the shape identical to live so
+  // the swap is a no-op.
+  {
+    slug: "intake-clinic",
+    display_name: "Clinic intake",
+    description: "Collect patient details, triage symptoms, and pre-fill the visit form before an appointment.",
+    vertical: "doctor",
+    tools: ["collect_intake", "triage"],
+    default_config: { confirm_before_mutation: true, max_steps: 1 },
+    version: "0.9.0",
+    available: false,
   },
-}));
+  {
+    slug: "review-responder",
+    display_name: "Review responder",
+    description: "Draft on-brand replies to Google reviews for the operator to approve and post.",
+    vertical: "restaurant",
+    tools: ["fetch_reviews", "draft_reply"],
+    default_config: { tone: "warm", confirm_before_mutation: true, max_steps: 1 },
+    version: "0.9.0",
+    available: false,
+  },
+];
 
 /* ─── delay helper to mimic network feel ────────────────────────── */
 function delay<T>(value: T, ms = 250): Promise<T> {
@@ -279,16 +307,31 @@ export async function mockListInstalledAgents(_tid: string): Promise<InstalledAg
   return delay({ agents: INSTALLED.slice() });
 }
 
-export async function mockInstallAgent(_tid: string, slug: string): Promise<InstalledAgent> {
+export async function mockInstallAgent(
+  _tid: string,
+  slug: string,
+  config?: Record<string, unknown>,
+): Promise<InstalledAgent> {
+  const market = MARKETPLACE_AGENTS.find((m) => m.slug === slug);
+  // Mirror the backend 409 for coming-soon agents so the error path is
+  // exercised even against mocks. The UI should never let this fire (it
+  // disables the button) — this is the belt-and-suspenders guard.
+  if (market && market.available === false) {
+    return delay(undefined, 300).then(() => {
+      throw new Error(`installAgent 409: agent "${slug}" is not yet available`);
+    });
+  }
   const existing = INSTALLED.find((a) => a.slug === slug);
   if (existing) {
     existing.enabled = true;
+    if (config) existing.config = { ...existing.config, ...config };
     return delay(existing, 350);
   }
   const fresh: InstalledAgent = {
     slug,
+    version: market?.version,
     enabled: true,
-    config: { ...(MARKETPLACE_AGENTS.find((m) => m.slug === slug)?.default_config ?? {}) },
+    config: { ...(market?.default_config ?? {}), ...(config ?? {}) },
     installed_at: MOCK_NOW,
     last_used_at: null,
     conversation_count: 0,

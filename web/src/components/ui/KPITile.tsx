@@ -34,9 +34,11 @@ export function KPITile({
       type={isButton ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "rounded-lg border border-coal-500 bg-coal-600/60 p-4 text-left",
-        "transition-colors",
-        isButton && "hover:bg-coal-500/60 hover:border-coal-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40",
+        "rounded-xl border border-white/5 bg-[color:var(--color-elev-2)] p-4 text-left",
+        "shadow-[var(--shadow-coal-sm)] transition-[background-color,box-shadow,transform]",
+        isButton &&
+          "hover:bg-[color:var(--color-elev-3)] hover:shadow-[var(--shadow-coal-md)] active:scale-[0.995] " +
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-iri-violet/40",
         className,
       )}
     >

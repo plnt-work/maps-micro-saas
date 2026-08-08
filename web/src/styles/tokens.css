@@ -50,8 +50,9 @@
   --color-sky-500: #3B6EA8;
 
   /* ─── color: brand iridescent ─── */
+  /* iri-violet is the primary brand mark color (Logo + favicon + AppNav). */
   --color-iri-blue:   #1A73E8;
-  --color-iri-violet: #A672E0;
+  --color-iri-violet: #863BFF;
   --color-iri-rose:   #E26478;
   --gradient-iri: linear-gradient(135deg, #1A73E8 0%, #6A8DE0 28%, #A672E0 58%, #E26478 100%);
   --gradient-iri-soft: linear-gradient(135deg, rgba(26,115,232,0.10), rgba(166,114,224,0.10) 55%, rgba(226,100,120,0.10));
@@ -105,6 +106,19 @@
   --ease-out:       cubic-bezier(0.2, 0.7, 0.3, 1);
   --ease-in-out:    cubic-bezier(0.4, 0, 0.2, 1);
   --ease-spring:    cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ─── elevation: tonal surface tints for the dark operator theme ───
+     Material-3-style: elevation reads from a lightening surface tint plus
+     a soft shadow, not a harsh 1px border. Consumed by console cards. */
+  --coal-elev-0:  #0A0B0D;   /* app background (= coal-700) */
+  --coal-elev-1:  #101216;   /* rail / recessed */
+  --coal-elev-2:  #14171C;   /* card */
+  --coal-elev-3:  #1A1E24;   /* raised / hover */
+  --coal-elev-4:  #20242B;   /* floating chrome (topbar, popover) */
+  --shadow-coal-sm: 0 1px 2px rgba(0,0,0,0.30), 0 2px 6px rgba(0,0,0,0.24);
+  --shadow-coal-md: 0 2px 6px rgba(0,0,0,0.34), 0 10px 28px rgba(0,0,0,0.38);
+  /* bright top edge for translucent floating chrome */
+  --edge-bright: inset 0 1px 0 rgba(255,255,255,0.06);
 
   /* ─── layout ─── */
   --sidebar-w: 340px;

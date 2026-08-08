@@ -1,57 +1,125 @@
 /**
- * Global top navigation shell. Baseline component — the design pass owns its
- * styling/behavior; other surfaces just mount <AppNav /> and pass `right`.
+ * AppNav — the global product top-bar.
  *
- * Keep the export shape stable: props `active`, `right`, `className`.
+ * Replaces the old "console link in the chat rail's corner" with a proper
+ * Google-style app chrome: brand (Logo) left, primary destinations in the
+ * middle (Chat / Dashboard) with an animated active indicator, and a right
+ * slot for surface-specific chrome (notifications, tenant, account).
+ *
+ * It is theme-aware: `active="console"` renders on the dark operator
+ * surface (coal), `active="atlas"` on the light paper surface. Atlas mounts
+ * it separately (A3); Console mounts it in pages/Console.tsx.
+ *
+ * Translucent floating chrome: semi-transparent bg + backdrop-blur + a
+ * bright top edge so it reads as a material layer over the content beneath.
  */
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { MessageSquareText, LayoutGrid } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import type { ReactNode } from "react";
 
-import Logo from "./Logo";
 import { cn } from "@/lib/cn";
+import Logo from "./Logo";
+import { springFast, crossFade } from "./ui/motion";
 
-export interface AppNavProps {
-  /** Which top-level surface is active, for nav highlighting. */
-  active?: "atlas" | "console";
-  /** Slot on the right (notifications, account, tenant pill, etc.). */
-  right?: React.ReactNode;
+export type AppSurface = "atlas" | "console";
+
+interface Dest {
+  key: AppSurface;
+  to: string;
+  label: string;
+  Icon: typeof MessageSquareText;
+}
+
+const DESTS: Dest[] = [
+  { key: "atlas", to: "/atlas", label: "Chat", Icon: MessageSquareText },
+  { key: "console", to: "/console", label: "Dashboard", Icon: LayoutGrid },
+];
+
+interface Props {
+  /** Which surface is showing — drives the active tab + theme. */
+  active: AppSurface;
+  /** Right-aligned chrome: notifications, tenant picker, account. */
+  children?: ReactNode;
   className?: string;
 }
 
-const LINKS: { key: "atlas" | "console"; label: string; to: string }[] = [
-  { key: "atlas", label: "Chat", to: "/atlas" },
-  { key: "console", label: "Dashboard", to: "/console" },
-];
+export default function AppNav({ active, children, className }: Props) {
+  const reduced = useReducedMotion();
+  const location = useLocation();
+  const dark = active === "console";
 
-export default function AppNav({ active, right, className }: AppNavProps) {
   return (
     <header
       className={cn(
-        "flex h-14 items-center justify-between gap-4 border-b border-paper-500 bg-paper-100/90 px-4 backdrop-blur",
+        "relative z-30 flex h-14 items-center gap-4 px-4",
+        dark
+          ? "bg-coal-700/80 text-coal-50 border-b border-white/5"
+          : "bg-paper-50/80 text-ink-800 border-b border-paper-500/70",
+        "backdrop-blur-xl",
         className,
       )}
+      style={{
+        // bright top edge — the "material weight" cue from the brief.
+        boxShadow: dark
+          ? "inset 0 1px 0 rgba(255,255,255,0.06)"
+          : "inset 0 1px 0 rgba(255,255,255,0.6)",
+      }}
     >
-      <div className="flex items-center gap-6">
-        <Link to="/atlas" aria-label="plnt home">
-          <Logo size={22} />
-        </Link>
-        <nav className="flex items-center gap-1">
-          {LINKS.map((l) => (
+      {/* Brand — links home to Chat. */}
+      <Link
+        to="/atlas"
+        className="inline-flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-iri-violet/40"
+        aria-label="plnt — go to Chat"
+      >
+        <Logo tone={dark ? "light" : "dark"} size={20} />
+      </Link>
+
+      {/* Primary destinations. */}
+      <nav className="flex items-center gap-1" aria-label="Primary">
+        {DESTS.map((d) => {
+          const isActive = d.key === active;
+          const Icon = d.Icon;
+          // Preserve ?tenant / ?internal when hopping to the console so the
+          // operator keeps their scope; strip tab-scoped params.
+          const to =
+            d.key === "console" && location.search.includes("tenant=")
+              ? `${d.to}${location.search}`
+              : d.to;
+          return (
             <Link
-              key={l.key}
-              to={l.to}
+              key={d.key}
+              to={to}
+              aria-current={isActive ? "page" : undefined}
               className={cn(
-                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                active === l.key
-                  ? "bg-paper-300 text-ink-900"
-                  : "text-ink-500 hover:bg-paper-200 hover:text-ink-900",
+                "relative inline-flex items-center gap-2 h-9 rounded-full px-3.5 text-[13px] font-medium",
+                "outline-none transition-colors focus-visible:ring-2 focus-visible:ring-iri-violet/40",
+                isActive
+                  ? dark ? "text-coal-50" : "text-ink-800"
+                  : dark
+                    ? "text-coal-200 hover:text-coal-50 hover:bg-white/5"
+                    : "text-ink-200 hover:text-ink-700 hover:bg-paper-200",
               )}
             >
-              {l.label}
+              {isActive && (
+                <motion.span
+                  layoutId="appnav-active"
+                  transition={reduced ? crossFade : springFast}
+                  className={cn(
+                    "absolute inset-0 rounded-full",
+                    dark ? "bg-white/10 ring-1 ring-inset ring-white/10" : "bg-paper-300 ring-1 ring-inset ring-paper-600/60",
+                  )}
+                />
+              )}
+              <Icon className="relative z-10 size-4" />
+              <span className="relative z-10">{d.label}</span>
             </Link>
-          ))}
-        </nav>
-      </div>
-      {right && <div className="flex items-center gap-2">{right}</div>}
+          );
+        })}
+      </nav>
+
+      {/* Right slot — surface-specific chrome. */}
+      <div className="ml-auto flex items-center gap-3">{children}</div>
     </header>
   );
 }

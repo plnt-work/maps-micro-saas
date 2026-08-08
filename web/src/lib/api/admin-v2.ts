@@ -262,12 +262,32 @@ export async function listInstalledAgents(tenantId: string): Promise<InstalledAg
   return r.json();
 }
 
-export async function installAgent(tenantId: string, slug: string): Promise<InstalledAgent> {
+export async function installAgent(
+  tenantId: string,
+  slug: string,
+  config?: Record<string, unknown>,
+): Promise<InstalledAgent> {
   const r = await fetch(
     `${BASE}/tenants/${encodeURIComponent(tenantId)}/agents/${encodeURIComponent(slug)}`,
-    { method: "POST", headers: headers() },
+    {
+      method: "POST",
+      headers: headers(),
+      // Only send a body when the install carries config — keeps the
+      // no-config common path a bare POST.
+      body: config ? JSON.stringify({ config }) : undefined,
+    },
   );
-  if (!r.ok) throw new Error(`installAgent ${r.status}: ${await r.text()}`);
+  if (!r.ok) {
+    // Surface the backend detail (e.g. 409 "coming soon") verbatim so the
+    // UI can show a real message instead of a silent no-op.
+    let detail = "";
+    try {
+      detail = ((await r.json()) as { detail?: string }).detail ?? "";
+    } catch {
+      /* non-JSON body */
+    }
+    throw new Error(detail || `installAgent ${r.status}`);
+  }
   return r.json();
 }
 
