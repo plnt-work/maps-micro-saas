@@ -315,10 +315,9 @@ export default function Atlas() {
 
   return (
     <div className="h-full flex flex-col bg-paper-100 overflow-hidden">
-      <AppNav
-        active="atlas"
-        right={<span className="text-[12px] text-ink-200 truncate max-w-[160px]" title={tenantId}>{tenantId}</span>}
-      />
+      <AppNav active="atlas">
+        <span className="text-[12px] text-ink-200 truncate max-w-[160px]" title={tenantId}>{tenantId}</span>
+      </AppNav>
 
       <div className="flex-1 min-h-0 grid grid-cols-[1fr_420px]">
         {/* ─── LEFT: map ─── */}
