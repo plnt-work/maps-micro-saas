@@ -152,5 +152,14 @@ export function useWsChat({ tenantId, sessionId, userId, enabled = true }: Opts)
     return true;
   }, []);
 
-  return { status, workflowId, items, error, send };
+  // Control frame: attach the customer's email to the booking (not a chat
+  // message — the backend routes it to the set_contact signal).
+  const sendContact = useCallback((email: string) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ type: "set_contact", email }));
+    return true;
+  }, []);
+
+  return { status, workflowId, items, error, send, sendContact };
 }

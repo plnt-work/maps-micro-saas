@@ -35,6 +35,7 @@ _UPSERT_SCHEMA: dict[str, Any] = {
         "user_contact": {"type": "string", "description": "Phone or email to attach to the booking."},
         "party_size": {"type": "integer", "description": "Number of people; 0 when unknown. Pass through from inputs."},
         "customer_name": {"type": "string", "description": "Customer name when known. Pass through from inputs."},
+        "customer_email": {"type": "string", "description": "Customer email when known. Pass through from inputs."},
         "vertical": {"type": "string", "description": "Booking vertical (restaurant/salon/clinic). Pass through from inputs."},
     },
     "required": ["idempotency_key", "business_id", "slot"],
@@ -50,6 +51,7 @@ def _bookings_upsert(
     user_contact: str = "",
     party_size: int = 0,
     customer_name: str = "",
+    customer_email: str = "",
     vertical: str = "",
 ) -> dict[str, Any]:
     """Tool body. Returns {booking_id, status, was_new}.
@@ -70,6 +72,7 @@ def _bookings_upsert(
         user_contact=user_contact,
         party_size=(int(party_size) or None) if party_size else None,
         customer_name=customer_name or None,
+        customer_email=customer_email or None,
         vertical=vertical or None,
     )
     return {

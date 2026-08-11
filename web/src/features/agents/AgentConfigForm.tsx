@@ -134,6 +134,16 @@ function FieldControl({
           onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
         />
       );
+    case "boolean":
+      return (
+        <input
+          type="checkbox"
+          aria-label={field.label}
+          className="h-4 w-4 accent-iri-blue cursor-pointer"
+          checked={value === true}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      );
     case "time-range":
       return <OpenHoursControl value={(value as OpenHours) ?? {}} onChange={onChange} tone={tone} />;
     case "list":

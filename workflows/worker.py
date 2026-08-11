@@ -19,6 +19,7 @@ from temporalio.worker import Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
 from workflows.session import ConversationWorkflow
+from workflows.reminder import ReminderWorkflow
 
 
 TASK_QUEUE = os.environ.get("PLNT_CLOUD_TASK_QUEUE", "plnt-cloud-default")
@@ -41,15 +42,19 @@ def _activities():
         from workflows.stub_activities import (
             stub_run_microagent, stub_notify_booking, stub_installed_agents,
             stub_tenant_business, stub_real_availability, stub_collect_deposit,
+            stub_send_confirmation, stub_send_reminder,
         )
         return [stub_run_microagent, stub_notify_booking, stub_installed_agents,
-                stub_tenant_business, stub_real_availability, stub_collect_deposit]
+                stub_tenant_business, stub_real_availability, stub_collect_deposit,
+                stub_send_confirmation, stub_send_reminder]
     from workflows.activities import (
         run_microagent, notify_booking, create_order, cancel_order,
         installed_agents, tenant_business, real_availability, collect_deposit,
+        send_confirmation, send_reminder,
     )
     return [run_microagent, notify_booking, create_order, cancel_order,
-            installed_agents, tenant_business, real_availability, collect_deposit]
+            installed_agents, tenant_business, real_availability, collect_deposit,
+            send_confirmation, send_reminder]
 
 
 async def main() -> None:
@@ -95,7 +100,7 @@ async def main() -> None:
     worker = Worker(
         client,
         task_queue=TASK_QUEUE,
-        workflows=[ConversationWorkflow],
+        workflows=[ConversationWorkflow, ReminderWorkflow],
         activities=acts,
         workflow_runner=SandboxedWorkflowRunner(restrictions=restrictions),
     )

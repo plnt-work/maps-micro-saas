@@ -43,7 +43,10 @@ def test_seed_publishes_both_verticals_with_agents(home):
     assert "booking-restaurant" in installed_enabled_slugs("demo-bistro")
     assert "booking-salon" in installed_enabled_slugs("demo-salon")
 
-    # Storefront serves the seeded profile (phone/summary present).
+    # Places is disabled in tests → the seed uses the fallback pin (real Google
+    # place_ids + live photos/rating only happen when PLNT_CLOUD_PLACES_KEY is
+    # set). The storefront still serves a valid, located business.
     sf = c.get("/v1/tenants/demo-bistro/storefront").json()["business"]
-    assert sf["phone"] == "+91 22 2202 0000"
-    assert "small-plates" in sf["summary"]
+    assert sf["name"] == "Bistro Colaba"
+    assert sf["lat"] and sf["lng"]
+    assert sf["photos"] == [] and sf["rating"] is None  # no live data without a key

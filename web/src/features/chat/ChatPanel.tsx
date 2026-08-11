@@ -50,6 +50,10 @@ interface Props {
   thinking: boolean;
   action: ChatAction;
   tenantId: string;
+  /** Merchant-curated suggestion chips (answerable questions). When non-empty
+   *  these replace the agent's default prompts so demos never offer a question
+   *  the agent can't answer. */
+  faqQuestions?: string[];
   pendingBookingSlot?: string | null;
   onSendRaw: (text: string) => boolean;
   onPickSlot?: (slot: string) => void;
@@ -64,11 +68,18 @@ export default function ChatPanel({
   thinking,
   action,
   tenantId,
+  faqQuestions,
   pendingBookingSlot,
   onSendRaw,
   onPickSlot,
   onPickSearchResult,
 }: Props) {
+  // Curated FAQ chips win over the agent's generic defaults — a question the
+  // merchant listed is one the enquiry agent can answer (question-intent turns
+  // route to enquiry regardless of the active agent tab).
+  const chips = faqQuestions && faqQuestions.length > 0
+    ? faqQuestions.slice(0, 4)
+    : agent.prompts;
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -152,9 +163,9 @@ export default function ChatPanel({
               about <span className="text-ink-500 font-medium">{business.display_name}</span>.
               <div className="mt-1 text-[11px] text-ink-100">{agent.hint}</div>
             </div>
-            {agent.prompts.length > 0 && (
+            {chips.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {agent.prompts.map((p) => (
+                {chips.map((p) => (
                   <button
                     key={p}
                     type="button"

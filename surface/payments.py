@@ -34,10 +34,10 @@ class SettleRequest(BaseModel):
 
 
 @router.post("/settle-deposit")
-def settle_deposit(body: SettleRequest) -> dict[str, Any]:
+async def settle_deposit(body: SettleRequest) -> dict[str, Any]:
     """Verify the deposit was paid, then confirm the booking. Idempotent."""
     from surface.admin import _load_meta
-    from services import payments
+    from services import payments, email
     from workflows.bookings_store import bookings_for
     from tenancy.notifications import append as feed_append
 
@@ -75,4 +75,41 @@ def settle_deposit(body: SettleRequest) -> dict[str, Any]:
             "deposit_cents": booking.deposit_cents,
         },
     )
+
+    # Post-confirm: customer confirmation email + durable reminder timer, using
+    # the policy stored on the booking at deposit time. Best-effort.
+    biz_name = booking.business_name or body.tenant_id
+    if booking.confirm_customer and booking.customer_email:
+        email.send_email(
+            to=booking.customer_email,
+            subject=f"Your booking at {biz_name} is confirmed",
+            body=(f"You're booked at {biz_name} for {booking.slot}.\n\n"
+                  f"Booking reference: {booking.booking_id}\n\nDeposit received. See you then!"),
+        )
+    if booking.reminder_minutes and booking.reminder_minutes > 0:
+        await _schedule_reminder(body.tenant_id, booking, biz_name)
+
     return {"status": "confirmed", "payment_status": "paid", "booking_id": booking.booking_id}
+
+
+async def _schedule_reminder(tenant_id: str, booking, business_name: str) -> None:
+    """Start the durable ReminderWorkflow for a settled deposit booking."""
+    from temporalio.common import WorkflowIDReusePolicy
+    from channels.web_ws import get_client, TASK_QUEUE
+    from workflows.reminder import ReminderWorkflow, ReminderInput
+
+    try:
+        client = await get_client()
+        await client.start_workflow(
+            ReminderWorkflow.run,
+            ReminderInput(
+                tenant_id=tenant_id, booking_id=booking.booking_id,
+                business_name=business_name, slot=booking.slot,
+                reminder_minutes=int(booking.reminder_minutes),
+            ),
+            id=f"reminder:{tenant_id}:{booking.booking_id}",
+            task_queue=TASK_QUEUE,
+            id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+        )
+    except Exception:  # noqa: BLE001 — reminder scheduling is non-critical
+        pass

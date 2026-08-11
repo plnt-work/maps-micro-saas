@@ -23,7 +23,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/AlertDialog";
 import { absoluteFromSeconds } from "@/lib/format";
-import { useBusiness, usePatchBusiness, useSetPublished } from "@/lib/queries/admin";
+import { useBusiness, usePatchBusiness, useSetPublished, useFaqs, usePutFaqs } from "@/lib/queries/admin";
+import type { Faq } from "@/lib/api/admin-v2";
 import { LocationPicker, type LatLng } from "@/features/onboard/LocationPicker";
 import PageHeader from "../PageHeader";
 
@@ -52,6 +53,8 @@ export default function SettingsTab({ tenantId, tenant, onDelete }: Props) {
       <PublishCard tenantId={tenantId} />
 
       <ProfileCard tenantId={tenantId} />
+
+      <FaqCard tenantId={tenantId} />
 
       <LocationCard tenantId={tenantId} />
 
@@ -239,6 +242,83 @@ function ProfileEditor({ tenantId, data }: { tenantId: string; data: import("@/l
         </Button>
         {patch.isSuccess && !dirty && <Badge tone="ok">Saved</Badge>}
         {patch.isError && <span className="text-[12px] text-rust">Save failed — try again.</span>}
+      </div>
+    </>
+  );
+}
+
+/**
+ * FAQ / Q&A bank editor. These questions become the customer's suggestion
+ * chips AND the answers the enquiry agent gives — so a demo never offers a
+ * question the agent can't answer. Merchant-controlled.
+ */
+function FaqCard({ tenantId }: { tenantId: string }) {
+  const faqsQ = useFaqs(tenantId);
+  return (
+    <Card
+      title="Questions & answers"
+      subtitle="Shown as suggestion chips and used to answer customers. Only these questions are suggested."
+    >
+      {faqsQ.isLoading ? (
+        <div className="h-24 w-full rounded-md bg-coal-500 animate-pulse-soft" />
+      ) : faqsQ.isError ? (
+        <p className="text-[12.5px] text-coal-200">No business record yet — claim one first.</p>
+      ) : (
+        <FaqEditor key={tenantId} tenantId={tenantId} initial={faqsQ.data ?? []} />
+      )}
+    </Card>
+  );
+}
+
+function FaqEditor({ tenantId, initial }: { tenantId: string; initial: Faq[] }) {
+  const put = usePutFaqs(tenantId);
+  const [rows, setRows] = useState<Faq[]>(initial.length ? initial : [{ q: "", a: "" }]);
+
+  const set = (i: number, key: "q" | "a", v: string) =>
+    setRows((r) => r.map((row, idx) => (idx === i ? { ...row, [key]: v } : row)));
+  const add = () => setRows((r) => [...r, { q: "", a: "" }]);
+  const remove = (i: number) => setRows((r) => r.filter((_, idx) => idx !== i));
+  const save = () => put.mutate(rows.filter((r) => r.q.trim() && r.a.trim()));
+
+  return (
+    <>
+      <div className="flex flex-col gap-3">
+        {rows.map((row, i) => (
+          <div key={i} className="flex gap-2 items-start">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <input
+                type="text"
+                value={row.q}
+                onChange={(e) => set(i, "q", e.target.value)}
+                placeholder="Question — e.g. Do you take walk-ins?"
+                className="h-9 rounded-md border border-coal-500 bg-coal-700/60 px-3 text-[13px] text-coal-50 placeholder:text-coal-300 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+              />
+              <input
+                type="text"
+                value={row.a}
+                onChange={(e) => set(i, "a", e.target.value)}
+                placeholder="Answer — e.g. Yes, subject to availability."
+                className="h-9 rounded-md border border-coal-500 bg-coal-700/60 px-3 text-[13px] text-coal-50 placeholder:text-coal-300 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => remove(i)}
+              className="mt-1 text-[12px] text-coal-200 hover:text-rust"
+              title="Remove"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-center gap-3">
+        <Button size="sm" variant="outline" onClick={add}>Add question</Button>
+        <Button size="sm" onClick={save} disabled={put.isPending}>
+          {put.isPending ? "Saving…" : "Save Q&A"}
+        </Button>
+        {put.isSuccess && <Badge tone="ok">Saved</Badge>}
+        {put.isError && <span className="text-[12px] text-rust">Save failed — try again.</span>}
       </div>
     </>
   );

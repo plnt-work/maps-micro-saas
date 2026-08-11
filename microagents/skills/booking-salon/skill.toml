@@ -58,3 +58,13 @@ default = [{ name = "Stylist", hours = { mon = [["10:00", "18:00"]], tue = [["10
 type = "number"
 label = "Deposit / no-show fee (in minor units, e.g. paise; 0 = no deposit)"
 default = 0
+
+[config_schema.reminder_minutes]
+type = "number"
+label = "Reminder before the appointment (minutes; 0 = no reminder)"
+default = 30
+
+[config_schema.confirm_customer]
+type = "boolean"
+label = "Email the customer a booking confirmation"
+default = true

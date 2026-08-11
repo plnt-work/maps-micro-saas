@@ -33,6 +33,12 @@ type = "list"
 description = "Top chunks from the merchant's uploaded docs, as [{doc, chunk, text}]; empty when no docs"
 example = "[{doc: \"menu.pdf\", chunk: 0, text: \"...\"}]"
 
+[[requires.inputs]]
+name = "faqs"
+type = "list"
+description = "Merchant-curated Q&A bank as [{q, a}]; the authoritative answers. Empty when none set."
+example = "[{q: \"Do you take walk-ins?\", a: \"Yes, subject to availability.\"}]"
+
 [response_schema]
 type = "object"
 required = ["say", "grounded", "source"]
@@ -46,7 +52,7 @@ type = "boolean"
 
 [response_schema.properties.source]
 type = "string"
-enum = ["docs", "profile", "none"]
+enum = ["faq", "docs", "profile", "none"]
 
 [graph]
 can_spawn = []

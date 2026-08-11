@@ -105,6 +105,44 @@ def test_callback_bad_state_400(client):
     assert r.status_code == 400
 
 
+def test_google_next_returns_to_atlas(client, monkeypatch):
+    """A customer signing in from /atlas (via ?next=) lands back there, not on
+    the merchant onboarding step."""
+    c, _ = client
+    r = c.get("/v1/onboard/google/start?next=/atlas?tenant=demo", follow_redirects=False)
+    assert r.status_code == 302
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    from surface import onboard
+    monkeypatch.setattr(onboard, "_exchange_code", lambda code, ru: {"access_token": "at"})
+    monkeypatch.setattr(onboard, "_fetch_userinfo", lambda tok: {"email": "cust@x.com"})
+    r = c.get(f"/v1/onboard/google/callback?code=x&state={state}", follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == "http://localhost:5173/atlas?tenant=demo"
+
+
+def test_google_next_rejects_offsite_redirect(client, monkeypatch):
+    """Only same-origin relative paths are honoured — no open redirect."""
+    c, _ = client
+    r = c.get("/v1/onboard/google/start?next=https://evil.example/x", follow_redirects=False)
+    state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    from surface import onboard
+    monkeypatch.setattr(onboard, "_exchange_code", lambda code, ru: {"access_token": "at"})
+    monkeypatch.setattr(onboard, "_fetch_userinfo", lambda tok: {"email": "cust@x.com"})
+    r = c.get(f"/v1/onboard/google/callback?code=x&state={state}", follow_redirects=False)
+    # Falls back to the default onboarding destination, never the evil host.
+    assert r.headers["location"] == "http://localhost:5173/onboard?step=claim"
+
+
+def test_logout_clears_session(client, monkeypatch):
+    c, _ = client
+    _login(c, monkeypatch)
+    assert c.get("/v1/onboard/me").status_code == 200  # signed in
+    r = c.post("/v1/onboard/logout")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    c.cookies.clear()  # browser drops the deleted cookie
+    assert c.get("/v1/onboard/me").status_code == 401  # signed out
+
+
 def test_session_required(client):
     c, _ = client
     for method, path in (

@@ -259,6 +259,7 @@ def _stub_compute(req_dict: dict[str, Any]) -> dict[str, Any]:
             user_contact=str(inputs.get("user_contact") or ""),
             party_size=(int(inputs.get("party_size") or 0) or None),
             customer_name=(str(inputs.get("customer_name") or "") or None),
+            customer_email=(str(inputs.get("customer_email") or "") or None),
             vertical=(str(inputs.get("vertical") or "") or None),
         )
         return {
@@ -324,6 +325,22 @@ async def stub_collect_deposit(req_dict: dict[str, Any]) -> dict[str, Any]:
     from workflows.activities import collect_deposit
 
     return await collect_deposit(req_dict)
+
+
+@activity.defn(name="send_confirmation")
+async def stub_send_confirmation(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Confirmation email in stub mode — delegates to the real activity (a
+    no-op returning sent=False when Resend isn't configured)."""
+    from workflows.activities import send_confirmation
+
+    return await send_confirmation(req_dict)
+
+
+@activity.defn(name="send_reminder")
+async def stub_send_reminder(req_dict: dict[str, Any]) -> dict[str, Any]:
+    from workflows.activities import send_reminder
+
+    return await send_reminder(req_dict)
 
 
 @activity.defn(name="notify_booking")

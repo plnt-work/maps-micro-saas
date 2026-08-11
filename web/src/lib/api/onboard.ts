@@ -57,6 +57,11 @@ export async function probeGoogleStart(): Promise<"ok" | "unconfigured"> {
   return r.status === 503 ? "unconfigured" : "ok";
 }
 
+/** Clear the Google onboarding session so a different account can sign in. */
+export async function logoutOnboard(): Promise<void> {
+  await fetch(`${BASE}/logout`, { method: "POST" });
+}
+
 /* ─── me ────────────────────────────────────────────────────────── */
 
 export interface OwnedTenant {

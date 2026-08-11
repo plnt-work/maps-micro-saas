@@ -48,6 +48,9 @@ GOOGLE_GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
 # Server-side OAuth state → issue timestamp. Single-process TTL dict; a
 # multi-instance deploy needs signed state instead.
 _STATES: dict[str, float] = {}
+# state → post-login redirect path (same-origin, "/…"). Customer sign-in from
+# /atlas sets this so the callback returns there instead of /onboard.
+_STATE_NEXT: dict[str, str] = {}
 
 
 # ─────────────────────────────────────────────────────────── config
@@ -103,16 +106,21 @@ def _issue_state() -> str:
 
 
 @router.get("/google/start")
-def google_start() -> Any:
+def google_start(next: str = "") -> Any:
     client_id = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
     if not client_id:
         return JSONResponse({"error": "oauth_not_configured"}, status_code=503)
+    # `next` lets a customer sign in from /atlas and land back there (only
+    # same-origin relative paths are honoured, so it can't be an open redirect).
+    state = _issue_state()
+    if next.startswith("/"):
+        _STATE_NEXT[state] = next
     params = {
         "client_id": client_id,
         "redirect_uri": _redirect_uri(),
         "response_type": "code",
         "scope": OAUTH_SCOPES,
-        "state": _issue_state(),
+        "state": state,
     }
     return RedirectResponse(f"{GOOGLE_AUTH_URL}?{urlencode(params)}", status_code=302)
 
@@ -120,6 +128,7 @@ def google_start() -> Any:
 @router.get("/google/callback")
 def google_callback(code: str = "", state: str = "") -> Any:
     issued = _STATES.pop(state, None) if state else None
+    next_path = _STATE_NEXT.pop(state, "") if state else ""
     if issued is None or time.time() - issued > STATE_TTL:
         raise HTTPException(400, "bad or expired oauth state")
     if not code:
@@ -132,7 +141,8 @@ def google_callback(code: str = "", state: str = "") -> Any:
     email = str(userinfo.get("email") or "").strip().lower()
     if not email or "|" in email:
         raise HTTPException(502, "google userinfo returned no usable email")
-    resp = RedirectResponse(f"{_frontend_origin()}/onboard?step=claim", status_code=302)
+    dest = next_path if next_path.startswith("/") else "/onboard?step=claim"
+    resp = RedirectResponse(f"{_frontend_origin()}{dest}", status_code=302)
     resp.set_cookie(
         SESSION_COOKIE,
         make_session_cookie(email),
@@ -349,6 +359,19 @@ def install_first_agent(
     require_owned(body.tenant_id, email)
     from surface.admin_v2 import AgentInstall, install_agent
     return install_agent(body.tenant_id, body.slug, AgentInstall(config=body.config))
+
+
+# ─────────────────────────────────────────────────────────── logout
+
+
+@router.post("/logout")
+def logout() -> Any:
+    """Clear the Google onboarding session so a different account can sign in.
+    Deletes the `plnt_onboard` cookie; the next /me returns 401 → the UI shows
+    the Google sign-in again."""
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(SESSION_COOKIE, path="/")
+    return resp
 
 
 # ─────────────────────────────────────────────────────────── me

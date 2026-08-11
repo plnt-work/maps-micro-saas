@@ -61,7 +61,7 @@ def test_storefront_business_and_no_agents(client):
     assert r.status_code == 200
     body = r.json()
     assert body["tenant_id"] == TID
-    assert set(body) == {"tenant_id", "business", "agents"}
+    assert set(body) == {"tenant_id", "business", "agents", "faq_questions"}
     biz = body["business"]
     # Rich hybrid profile: merchant-editable seed + live Google fields. With no
     # Places key in tests, live fields degrade to null/empty (not fabricated).

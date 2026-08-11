@@ -65,6 +65,12 @@ def _agent_vertical(slug: str | None) -> str:
     return _AGENT_VERTICALS.get(slug or "", "")
 
 
+def _email_or_blank(value: str) -> str:
+    """user_contact doubles as user_id when no real contact was given; only
+    treat it as an email when it looks like one."""
+    return value if isinstance(value, str) and "@" in value else ""
+
+
 def _booking_agent(installed: list[str], preferred: str | None = None) -> str | None:
     """The booking-capable agent to use. Honors the customer's `preferred`
     selection (the envelope's agent) when it's an installed booking agent;
@@ -141,6 +147,9 @@ class ConversationWorkflow:
         # The agent slug the customer selected in the UI (from the message
         # envelope). Drives dispatch when a tenant has multiple booking agents.
         self._selected_agent: str | None = None
+        # Customer email captured at booking time (Google sign-in or guest).
+        # Persisted on the booking so confirmations/reminders can reach them.
+        self._customer_email: str = ""
 
     # ─────────────────────────────────────────────────── signals & queries
 
@@ -154,6 +163,14 @@ class ConversationWorkflow:
         # (only agent replies survive).
         self._push_reply("user", {"text": text})
         self._inbox.append(text)
+
+    @workflow.signal
+    def set_contact(self, email: str) -> None:
+        """Customer identity captured at booking (Google sign-in or guest
+        email). Stored on the booking so confirmations/reminders can reach
+        them; overwrites any prior value for this session."""
+        if isinstance(email, str) and "@" in email:
+            self._customer_email = email.strip()
 
     @workflow.signal
     def close(self) -> None:
@@ -366,6 +383,9 @@ class ConversationWorkflow:
                 "vertical": _agent_vertical(_booking_agent(self._installed, self._selected_agent)),
                 # Deposit (paise/cents) configured on the booking agent; 0 = none.
                 "deposit_cents": int((s_out or {}).get("deposit_cents") or 0),
+                # Reminder + confirmation policy from the agent config.
+                "reminder_minutes": int((s_out or {}).get("reminder_minutes") or 0),
+                "confirm_customer": bool((s_out or {}).get("confirm_customer", False)),
             }
 
     async def _discover_business(
@@ -461,7 +481,11 @@ class ConversationWorkflow:
             user_contact=self._input.user_contact or self._input.user_id,
             party_size=int(self._pending.get("party_size") or 0),
             vertical=str(self._pending.get("vertical") or ""),
+            customer_email=self._customer_email or _email_or_blank(self._input.user_contact),
             deposit_cents=int(self._pending.get("deposit_cents") or 0),
+            reminder_minutes=int(self._pending.get("reminder_minutes") or 0),
+            confirm_customer=bool(self._pending.get("confirm_customer", False)),
+            business_name_for_email=str(self._pending.get("business_name") or ""),
             force_fail_step=self._force_fail_step,
             force_backend=self._input.force_backend,
         )
@@ -648,6 +672,8 @@ class ConversationWorkflow:
             "slots": result.get("slots") or [],
             "source": "house_rules",
             "deposit_cents": int(result.get("deposit_cents") or 0),
+            "reminder_minutes": int(result.get("reminder_minutes") or 0),
+            "confirm_customer": bool(result.get("confirm_customer", False)),
         }
 
     def _agent_missing(self, resolved: str | None) -> bool:

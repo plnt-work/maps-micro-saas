@@ -88,6 +88,7 @@ async def ws_handler(
     user_id: str = Query(default=""),
     force_backend: str = Query(default=""),
     key: str = Query(default=""),
+    contact: str = Query(default=""),
 ) -> None:
     """One WebSocket connection per browser tab.
 
@@ -124,9 +125,14 @@ async def ws_handler(
             tenant_id=tenant_id,
             user_id=user_id,
             session_id=session_id,
+            user_contact=contact,
             force_backend=force_backend or None,
         ),
     )
+    # A contact supplied on (re)connect seeds the booking identity even for a
+    # workflow that's already running (attach doesn't re-apply SessionInput).
+    if contact and "@" in contact:
+        await handle.signal("set_contact", contact)
 
     await ws.send_json({"event": "session_started", "workflow_id": wf_id})
 
@@ -141,6 +147,19 @@ async def ws_handler(
                 msg = await ws.receive_text()
                 if not msg:
                     continue
+                # Control frames (JSON) — currently only set_contact, which
+                # carries the customer's email captured at booking time.
+                if msg.startswith("{"):
+                    import json as _json
+                    try:
+                        ctrl = _json.loads(msg)
+                    except ValueError:
+                        ctrl = None
+                    if isinstance(ctrl, dict) and ctrl.get("type") == "set_contact":
+                        email = str(ctrl.get("email") or "")
+                        if "@" in email:
+                            await handle.signal("set_contact", email)
+                        continue
                 # Per-connection flood guard — a client can't spam the agent loop.
                 if not chat_allow(tenant_id, user_id, session_id):
                     await ws.send_json({"event": "rate_limited",

@@ -56,6 +56,9 @@ export interface StorefrontResponse {
   tenant_id: string;
   business: StorefrontBusiness | null;
   agents: StorefrontAgent[];
+  /** Merchant-curated suggestion chips (questions the enquiry agent can
+   *  answer). Empty → the client uses its per-agent defaults. */
+  faq_questions: string[];
 }
 
 /**
@@ -83,5 +86,6 @@ export async function getStorefront(
     tenant_id: String(body.tenant_id ?? tenantId),
     business: body.business ?? null,
     agents: Array.isArray(body.agents) ? body.agents : [],
+    faq_questions: Array.isArray(body.faq_questions) ? body.faq_questions : [],
   };
 }

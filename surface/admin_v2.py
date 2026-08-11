@@ -59,6 +59,7 @@ def _ledger_to_booking(b) -> dict[str, Any]:
         # Fidelity — what the merchant needs to prep. None when not captured.
         "party_size": b.party_size,
         "customer_name": b.customer_name,
+        "customer_email": b.customer_email,
         "vertical": b.vertical,
     }
 
@@ -75,6 +76,7 @@ def _order_to_booking(order) -> dict[str, Any]:
         "created_at": order.created_at,
         "party_size": None,
         "customer_name": None,
+        "customer_email": None,
         "vertical": None,
     }
 
@@ -423,6 +425,43 @@ def get_business(tid: str) -> dict[str, Any]:
         "published": bool(meta.get("published")),
         "owner_email": meta.get("owner_email"),
     }
+
+
+class FaqItem(BaseModel):
+    q: str
+    a: str
+
+
+class FaqsPut(BaseModel):
+    faqs: list[FaqItem]
+
+
+@router.get("/tenants/{tid}/faqs")
+def get_faqs(tid: str) -> dict[str, Any]:
+    """The merchant's curated Q&A bank — powers suggestion chips + grounds the
+    enquiry agent."""
+    from surface.admin import _load_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    faqs = meta.get("faqs")
+    return {"faqs": faqs if isinstance(faqs, list) else []}
+
+
+@router.put("/tenants/{tid}/faqs")
+def put_faqs(tid: str, body: FaqsPut) -> dict[str, Any]:
+    """Replace the whole Q&A bank. Blank q/a pairs are dropped."""
+    from surface.admin import _load_meta, _save_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    cleaned = [{"q": f.q.strip(), "a": f.a.strip()} for f in body.faqs
+               if f.q.strip() and f.a.strip()]
+    meta["faqs"] = cleaned
+    _save_meta(tid, meta)
+    return {"faqs": cleaned}
 
 
 class PublishPatch(BaseModel):

@@ -22,13 +22,15 @@ def test_store_persists_and_returns_fidelity(tmp_home):
     bid, was_new = store.upsert_confirmed(
         idempotency_key="k1", booking_id="bk_1", business_id="biz",
         slot="2026-08-14T19:00:00", user_contact="+91 99",
-        party_size=4, customer_name="Aditi", vertical="restaurant",
+        party_size=4, customer_name="Aditi", customer_email="aditi@example.com",
+        vertical="restaurant",
     )
     assert was_new
     b = store.get(bid)
     assert b is not None
     assert b.party_size == 4
     assert b.customer_name == "Aditi"
+    assert b.customer_email == "aditi@example.com"
     assert b.vertical == "restaurant"
 
 

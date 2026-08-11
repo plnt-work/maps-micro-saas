@@ -99,13 +99,21 @@ async def run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
         return result
 
     inputs = dict(req.inputs)
-    if req.role == "enquiry-generic" and "doc_context" not in inputs:
-        # Retrieval lives here (activity side) — workflow code can't touch
-        # the filesystem. Keyword overlap over the tenant's doc chunks.
-        from services.doc_chunk import top_chunks
-        inputs["doc_context"] = top_chunks(
-            req.tenant_id, str(inputs.get("question") or ""), k=3,
-        )
+    if req.role == "enquiry-generic":
+        if "doc_context" not in inputs:
+            # Retrieval lives here (activity side) — workflow code can't touch
+            # the filesystem. Keyword overlap over the tenant's doc chunks.
+            from services.doc_chunk import top_chunks
+            inputs["doc_context"] = top_chunks(
+                req.tenant_id, str(inputs.get("question") or ""), k=3,
+            )
+        if "faqs" not in inputs:
+            # Merchant-curated Q&A bank — the source of truth the enquiry agent
+            # answers from (and the frontend renders as suggestion chips).
+            from surface.admin import _load_meta
+            meta = _load_meta(req.tenant_id) or {}
+            faqs = meta.get("faqs")
+            inputs["faqs"] = faqs if isinstance(faqs, list) else []
 
     ctx = TenantContext(req.tenant_id, req.user_id, req.session_id)
     token = set_current_tenant(ctx)
@@ -285,15 +293,20 @@ async def real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
     bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
     config = _read_config(bundle_dir) if bundle_dir is not None else {}
     schedule = _config_to_schedule(slug, config)
-    deposit_cents = int(config.get("deposit_cents") or 0)
+    # Booking policy the merchant configured — carried to the saga at confirm.
+    policy = {
+        "deposit_cents": int(config.get("deposit_cents") or 0),
+        "reminder_minutes": int(config.get("reminder_minutes") or 0),
+        "confirm_customer": bool(config.get("confirm_customer", False)),
+    }
     adapter = HouseRulesAdapter(schedule)
     if not adapter.is_configured() or not date_iso:
-        return {"slots": [], "configured": False, "deposit_cents": deposit_cents}
+        return {"slots": [], "configured": False, **policy}
     slots = adapter.availability(
         provider_id=slug, date_iso=date_iso,
         party_size=party_size, service_name=service_name,
     )
-    return {"slots": slots, "configured": True, "deposit_cents": deposit_cents}
+    return {"slots": slots, "configured": True, **policy}
 
 
 @activity.defn(name="notify_booking")
@@ -368,6 +381,13 @@ async def collect_deposit(req_dict: dict[str, Any]) -> dict[str, Any]:
             booking_id, payment_intent_id=intent["id"],
             deposit_cents=amount_cents, currency=currency,
         )
+        # Persist the reminder policy so settle can confirm + schedule it.
+        store.set_reminder_policy(
+            booking_id,
+            reminder_minutes=int(req_dict.get("reminder_minutes") or 0),
+            confirm_customer=bool(req_dict.get("confirm_customer")),
+            business_name=str(req_dict.get("business_name") or ""),
+        )
         return {
             "client_secret": intent["client_secret"],
             "publishable_key": payments.publishable_key(),
@@ -378,6 +398,69 @@ async def collect_deposit(req_dict: dict[str, Any]) -> dict[str, Any]:
     # No deposit collected → confirm the booking outright.
     store.set_payment(booking_id, payment_status="none", status="confirmed")
     return {}
+
+
+# ─────────────────────────────────────────────── confirmations + reminders
+
+
+def _fmt_slot(slot: str) -> str:
+    """ISO slot → a human string for emails ('Mon 14 Aug, 7:00 PM')."""
+    from datetime import datetime
+    try:
+        dt = datetime.fromisoformat(slot.replace("Z", ""))
+    except ValueError:
+        return slot
+    return dt.strftime("%a %d %b, %-I:%M %p")
+
+
+@activity.defn(name="send_confirmation")
+async def send_confirmation(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Email the customer a booking confirmation (when the agent is configured
+    to and we have their email). Best-effort — never raises."""
+    from services import email
+
+    if not req_dict.get("confirm_customer"):
+        return {"sent": False, "reason": "disabled"}
+    to = str(req_dict.get("customer_email") or "")
+    business = str(req_dict.get("business_name") or "the business")
+    when = _fmt_slot(str(req_dict.get("slot") or ""))
+    sent = email.send_email(
+        to=to,
+        subject=f"Your booking at {business} is confirmed",
+        body=(f"You're booked at {business} for {when}.\n\n"
+              f"Booking reference: {req_dict.get('booking_id')}\n\n"
+              "See you then!"),
+    )
+    return {"sent": bool(sent)}
+
+
+@activity.defn(name="send_reminder")
+async def send_reminder(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Fire a reminder for a booking — customer email + merchant feed. Skips if
+    the booking was cancelled in the meantime (defensive re-check)."""
+    from services import email
+    from workflows.bookings_store import bookings_for
+    from tenancy.notifications import append as feed_append
+
+    tenant_id = str(req_dict.get("tenant_id") or "")
+    booking_id = str(req_dict.get("booking_id") or "")
+    booking = bookings_for(tenant_id).get(booking_id)
+    if booking is None or booking.status != "confirmed":
+        return {"sent": False, "reason": "not_confirmed"}
+
+    business = str(req_dict.get("business_name") or "the business")
+    when = _fmt_slot(booking.slot)
+    email.send_email(
+        to=str(booking.customer_email or ""),
+        subject=f"Reminder: your booking at {business}",
+        body=f"A reminder for your booking at {business} — {when}. See you soon!",
+    )
+    feed_append(
+        tenant_id, kind="booking_reminder", title="Upcoming booking",
+        body=f"Reminder sent for booking {booking_id} at {when}.",
+        data={"booking_id": booking_id, "slot": booking.slot},
+    )
+    return {"sent": True}
 
 
 # ─────────────────────────────────────────────────────────── orders (multi-service)

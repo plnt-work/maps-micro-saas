@@ -297,7 +297,7 @@ export async function getUser(tenantId: string, userId: string): Promise<UserDet
  * Unknown types degrade to a text input so an unrecognised field never
  * blocks the form.
  */
-export type ConfigFieldType = "number" | "text" | "time-range" | "list";
+export type ConfigFieldType = "number" | "text" | "time-range" | "list" | "boolean";
 
 export interface ConfigItemField {
   key: string;
@@ -487,6 +487,31 @@ export async function setPublished(
   );
   if (!r.ok) throw new Error(`setPublished ${r.status}: ${await r.text()}`);
   return r.json();
+}
+
+export interface Faq {
+  q: string;
+  a: string;
+}
+
+/** GET the merchant's curated Q&A bank. */
+export async function getFaqs(tenantId: string): Promise<Faq[]> {
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/faqs`, {
+    headers: headers(),
+  });
+  if (!r.ok) throw new Error(`getFaqs ${r.status}`);
+  return (await r.json()).faqs ?? [];
+}
+
+/** Replace the whole Q&A bank. */
+export async function putFaqs(tenantId: string, faqs: Faq[]): Promise<Faq[]> {
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/faqs`, {
+    method: "PUT",
+    headers: headers(),
+    body: JSON.stringify({ faqs }),
+  });
+  if (!r.ok) throw new Error(`putFaqs ${r.status}`);
+  return (await r.json()).faqs ?? [];
 }
 
 /** GDPR erasure — purge one user's bookings + audit history from a tenant. */

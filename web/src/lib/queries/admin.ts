@@ -242,6 +242,24 @@ export function usePatchBusiness(tenantId: string | null) {
   });
 }
 
+export function useFaqs(tenantId: string | null) {
+  return useQuery<live.Faq[]>({
+    queryKey: ["faqs", tenantId],
+    queryFn: () => live.getFaqs(tenantId!),
+    enabled: !!tenantId,
+    staleTime: STALE.med,
+    retry: false,
+  });
+}
+
+export function usePutFaqs(tenantId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (faqs: live.Faq[]) => live.putFaqs(tenantId!, faqs),
+    onSuccess: (saved) => qc.setQueryData(["faqs", tenantId], saved),
+  });
+}
+
 export function useSetPublished(tenantId: string | null) {
   const qc = useQueryClient();
   return useMutation({

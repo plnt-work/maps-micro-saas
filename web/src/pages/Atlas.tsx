@@ -42,6 +42,8 @@ import EmptyState from "../features/places/EmptyState";
 import SearchResultBanner from "../features/places/SearchResultBanner";
 import AgentStrip from "../features/agents/AgentStrip";
 import ChatPanel, { type ChatAction, type SearchMatch } from "../features/chat/ChatPanel";
+import IdentityGate from "../features/chat/IdentityGate";
+import { getMe } from "../lib/api/onboard";
 import SessionBar, { type LocStatus } from "../features/chat/SessionBar";
 import { useWsChat, type TimelineItem } from "../features/chat/useWsChat";
 
@@ -110,7 +112,17 @@ export default function Atlas() {
   }, []);
 
   // ─── ws ────────────────────────────────────────────────────────────
-  const { status, items, send: rawSend } = useWsChat({ tenantId, sessionId, userId });
+  const { status, items, send: rawSend, sendContact } = useWsChat({ tenantId, sessionId, userId });
+
+  // Customer email for booking confirmations/reminders. Persisted per browser
+  // once captured (Google sign-in or guest). Re-sent to each new session so
+  // the workflow's set_contact signal fires.
+  const [customerEmail, setCustomerEmail] = useState<string | null>(
+    () => sessionStorage.getItem("atlas_customer_email"),
+  );
+  // A slot the customer picked but that's waiting on their email before it
+  // can confirm. Drives the inline IdentityGate.
+  const [slotAwaitingIdentity, setSlotAwaitingIdentity] = useState<string | null>(null);
 
   // ─── geolocation ───────────────────────────────────────────────────
   const [userLoc, setUserLoc] = useState<{ lat: number; lng: number } | null>(null);
@@ -271,11 +283,62 @@ export default function Atlas() {
     return pendingPick.slot;
   }, [items, pendingPick]);
 
+  // Send the actual confirm turn for a slot (identity already handled).
+  const confirmSlot = useCallback(
+    (slot: string) => {
+      if (!selected || !agentSlug) return;
+      setPendingPick({ slot, markItemsLen: items.length });
+      onSendRaw(`[biz:${selected.place_id} agent:${agentSlug}] yes book ${slot}`);
+    },
+    [selected, agentSlug, items.length, onSendRaw],
+  );
+
+  // Tapping a slot gates on the customer's email — captured once, then every
+  // future booking this session confirms straight through.
   const pickSlot = (slot: string) => {
     if (!selected || !agentSlug) return;
-    setPendingPick({ slot, markItemsLen: items.length });
-    onSendRaw(`[biz:${selected.place_id} agent:${agentSlug}] yes book ${slot}`);
+    if (customerEmail) {
+      confirmSlot(slot);
+    } else {
+      setSlotAwaitingIdentity(slot);
+    }
   };
+
+  // Identity captured (Google or guest) → persist, attach to the booking, and
+  // confirm the slot that was waiting on it.
+  const onIdentity = useCallback(
+    (email: string) => {
+      setCustomerEmail(email);
+      sessionStorage.setItem("atlas_customer_email", email);
+      sendContact(email);
+      const slot = slotAwaitingIdentity;
+      setSlotAwaitingIdentity(null);
+      if (slot) confirmSlot(slot);
+    },
+    [sendContact, slotAwaitingIdentity, confirmSlot],
+  );
+
+  // Pick up a Google sign-in (returning from OAuth): if a session email is
+  // present and we don't have one yet, adopt it as the customer identity.
+  useEffect(() => {
+    if (customerEmail) return;
+    let cancelled = false;
+    getMe()
+      .then((me) => {
+        if (!cancelled && me?.email) {
+          setCustomerEmail(me.email);
+          sessionStorage.setItem("atlas_customer_email", me.email);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [customerEmail]);
+
+  // Re-attach the email to the workflow whenever the socket (re)connects —
+  // set_contact is idempotent and a fresh session needs it re-sent.
+  useEffect(() => {
+    if (status === "connected" && customerEmail) sendContact(customerEmail);
+  }, [status, customerEmail, sendContact]);
 
   // Tappable menu / service / class chips dispatch a real chat message
   // through the same envelope so the MA stream gets `[biz: agent:]` scoped
@@ -390,11 +453,20 @@ export default function Atlas() {
                 thinking={thinking}
                 action={action}
                 tenantId={tenantId}
+                faqQuestions={usingStorefront ? store.data?.faq_questions : undefined}
                 pendingBookingSlot={pendingBookingSlot}
                 onSendRaw={onSendRaw}
                 onPickSlot={pickSlot}
                 onPickSearchResult={setSelectedId}
               />
+              {slotAwaitingIdentity && (
+                <div className="px-3 pb-2">
+                  <IdentityGate
+                    onEmail={onIdentity}
+                    onCancel={() => setSlotAwaitingIdentity(null)}
+                  />
+                </div>
+              )}
             </>
           ) : selected && agentOptions.length === 0 ? (
             <>

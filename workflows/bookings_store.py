@@ -35,13 +35,19 @@ _SCHEMA = """
         -- Fidelity: what the merchant needs to actually honour the booking.
         party_size        INTEGER,
         customer_name     TEXT,
+        customer_email    TEXT,
         notes             TEXT,
         vertical          TEXT,
         -- Deposit / no-show protection (Stripe).
         deposit_cents     INTEGER,
         currency          TEXT,
         payment_intent_id TEXT,
-        payment_status    TEXT      -- none | requires_payment | paid | refunded | failed
+        payment_status    TEXT,     -- none | requires_payment | paid | refunded | failed
+        -- Reminder/confirmation policy carried so the settle path (deposit
+        -- bookings) can act on it after payment.
+        reminder_minutes  INTEGER,
+        confirm_customer  INTEGER,
+        business_name     TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_bookings_idem ON bookings(idempotency_key);
 """
@@ -56,6 +62,10 @@ _MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("currency", "TEXT"),
     ("payment_intent_id", "TEXT"),
     ("payment_status", "TEXT"),
+    ("customer_email", "TEXT"),
+    ("reminder_minutes", "INTEGER"),
+    ("confirm_customer", "INTEGER"),
+    ("business_name", "TEXT"),
 )
 
 
@@ -72,12 +82,16 @@ class Booking:
     cancel_reason: str | None
     party_size: int | None = None
     customer_name: str | None = None
+    customer_email: str | None = None
     notes: str | None = None
     vertical: str | None = None
     deposit_cents: int | None = None
     currency: str | None = None
     payment_intent_id: str | None = None
     payment_status: str | None = None
+    reminder_minutes: int | None = None
+    confirm_customer: int | None = None
+    business_name: str | None = None
 
 
 class BookingsStore:
@@ -117,6 +131,7 @@ class BookingsStore:
         user_contact: str,
         party_size: int | None = None,
         customer_name: str | None = None,
+        customer_email: str | None = None,
         notes: str | None = None,
         vertical: str | None = None,
         status: str = "confirmed",
@@ -141,11 +156,11 @@ class BookingsStore:
             cx.execute(
                 "INSERT INTO bookings "
                 "(booking_id, idempotency_key, business_id, slot, user_contact, status, "
-                " created_at, party_size, customer_name, notes, vertical, "
+                " created_at, party_size, customer_name, customer_email, notes, vertical, "
                 " deposit_cents, currency, payment_intent_id, payment_status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (booking_id, idempotency_key, business_id, slot, user_contact, status,
-                 time.time(), party_size, customer_name, notes, vertical,
+                 time.time(), party_size, customer_name, customer_email, notes, vertical,
                  deposit_cents, currency, payment_intent_id, payment_status),
             )
             return booking_id, True
@@ -167,6 +182,26 @@ class BookingsStore:
                 "currency = ?, payment_status = 'requires_payment', "
                 "status = 'pending_payment' WHERE booking_id = ?",
                 (payment_intent_id, int(deposit_cents), currency, booking_id),
+            )
+            return "updated"
+
+    def set_reminder_policy(
+        self, booking_id: str, *, reminder_minutes: int, confirm_customer: bool,
+        business_name: str,
+    ) -> str:
+        """Record the reminder/confirmation policy on a booking so the deposit
+        settle path can act on it after payment. Returns 'updated'/'not_found'."""
+        with self._lock, self._connect() as cx:
+            row = cx.execute(
+                "SELECT booking_id FROM bookings WHERE booking_id = ?", (booking_id,),
+            ).fetchone()
+            if not row:
+                return "not_found"
+            cx.execute(
+                "UPDATE bookings SET reminder_minutes = ?, confirm_customer = ?, "
+                "business_name = ? WHERE booking_id = ?",
+                (int(reminder_minutes), 1 if confirm_customer else 0,
+                 business_name, booking_id),
             )
             return "updated"
 
@@ -296,12 +331,16 @@ def _row_to_booking(r: sqlite3.Row) -> Booking:
         cancel_reason=str(r["cancel_reason"]) if r["cancel_reason"] is not None else None,
         party_size=(int(r["party_size"]) if "party_size" in keys and r["party_size"] is not None else None),
         customer_name=(str(r["customer_name"]) if "customer_name" in keys and r["customer_name"] is not None else None),
+        customer_email=(str(r["customer_email"]) if "customer_email" in keys and r["customer_email"] is not None else None),
         notes=(str(r["notes"]) if "notes" in keys and r["notes"] is not None else None),
         vertical=(str(r["vertical"]) if "vertical" in keys and r["vertical"] is not None else None),
         deposit_cents=(int(r["deposit_cents"]) if "deposit_cents" in keys and r["deposit_cents"] is not None else None),
         currency=(str(r["currency"]) if "currency" in keys and r["currency"] is not None else None),
         payment_intent_id=(str(r["payment_intent_id"]) if "payment_intent_id" in keys and r["payment_intent_id"] is not None else None),
         payment_status=(str(r["payment_status"]) if "payment_status" in keys and r["payment_status"] is not None else None),
+        reminder_minutes=(int(r["reminder_minutes"]) if "reminder_minutes" in keys and r["reminder_minutes"] is not None else None),
+        confirm_customer=(int(r["confirm_customer"]) if "confirm_customer" in keys and r["confirm_customer"] is not None else None),
+        business_name=(str(r["business_name"]) if "business_name" in keys and r["business_name"] is not None else None),
     )
 
 

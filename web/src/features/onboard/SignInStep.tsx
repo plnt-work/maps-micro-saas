@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/Button";
-import { GOOGLE_START_URL, probeGoogleStart, type Me } from "@/lib/api/onboard";
+import { GOOGLE_START_URL, probeGoogleStart, logoutOnboard, type Me } from "@/lib/api/onboard";
 
 /**
  * Step 1 — Google identity sign-in.
@@ -38,6 +38,13 @@ export function SignInStep({ me, onAddAnother }: { me: Me | null; onAddAnother: 
             Add another business
           </Button>
         </div>
+        <button
+          type="button"
+          className="self-start text-[13px] text-ink-200 underline underline-offset-2 hover:text-ink-500"
+          onClick={() => void logoutOnboard().then(() => window.location.reload())}
+        >
+          Sign out / use another Google account
+        </button>
       </div>
     );
   }

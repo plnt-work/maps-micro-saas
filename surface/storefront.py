@@ -100,10 +100,14 @@ def get_storefront(tid: str) -> dict[str, Any]:
             "vertical": str(entry.get("vertical") or ""),
         })
 
+    faqs = meta.get("faqs") if isinstance(meta.get("faqs"), list) else []
     return {
         "tenant_id": tid,
         "business": _business(tid, meta),
         "agents": agents,
+        # Curated suggestion chips — questions the enquiry agent can actually
+        # answer (from the same Q&A bank). Empty → the client uses its defaults.
+        "faq_questions": [str(f.get("q") or "") for f in faqs if f.get("q")],
     }
 
 

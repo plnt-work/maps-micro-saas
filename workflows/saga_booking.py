@@ -27,8 +27,9 @@ from datetime import timedelta
 from typing import Any
 
 from temporalio import workflow
-from temporalio.common import RetryPolicy
+from temporalio.common import RetryPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.workflow import ParentClosePolicy
 
 
 @dataclass
@@ -44,11 +45,16 @@ class SagaInput:
     # Fidelity — persisted on the booking so the merchant can prep.
     party_size: int = 0
     customer_name: str = ""
+    customer_email: str = ""
     vertical: str = ""
     # Deposit / no-show protection — when > 0, a Stripe PaymentIntent is
     # created and the booking waits on the customer paying it.
     deposit_cents: int = 0
     deposit_currency: str = ""
+    # Reminder + confirmation policy (from the booking agent's config).
+    reminder_minutes: int = 0
+    confirm_customer: bool = False
+    business_name_for_email: str = ""
     # Test hook: when set, the notify activity raises so compensation runs.
     force_fail_step: str | None = None
     force_backend: str | None = None
@@ -84,6 +90,7 @@ def _booking_request(s: SagaInput) -> dict[str, Any]:
             "provider": s.provider,
             "party_size": s.party_size,
             "customer_name": s.customer_name,
+            "customer_email": s.customer_email,
             "vertical": s.vertical,
             # A deposit-required booking starts life pending_payment; the
             # collect_deposit step attaches the intent, settle confirms it.
@@ -100,6 +107,10 @@ def _deposit_request(s: SagaInput, booking_id: str) -> dict[str, Any]:
         "booking_id": booking_id,
         "amount_cents": s.deposit_cents,
         "currency": s.deposit_currency,
+        # Policy stored on the booking so the settle path can confirm + remind.
+        "reminder_minutes": s.reminder_minutes,
+        "confirm_customer": s.confirm_customer,
+        "business_name": s.business_name_for_email or s.business_name,
     }
 
 
@@ -205,10 +216,51 @@ async def run_booking_saga(s: SagaInput) -> SagaResult:
             note=f"notify failed; booking {booking_id} cancelled",
         )
 
+    # ─── step 3: confirmation email + reminder (best-effort, post-confirm) ───
+    await _finalize_confirmed(s, booking_id)
+
     return SagaResult(
         booking_id=booking_id, status="confirmed",
         note="booking confirmed and notified",
     )
+
+
+async def _finalize_confirmed(s: SagaInput, booking_id: str) -> None:
+    """After a booking is confirmed: email the customer (when configured) and
+    start the durable reminder timer. Both are best-effort — a failure here
+    doesn't unwind the booking."""
+    if s.confirm_customer and s.customer_email:
+        try:
+            await workflow.execute_activity(
+                "send_confirmation",
+                args=[{
+                    "tenant_id": s.tenant_id, "booking_id": booking_id,
+                    "business_name": s.business_name_for_email or s.business_name,
+                    "slot": s.slot, "customer_email": s.customer_email,
+                    "confirm_customer": True,
+                }],
+                start_to_close_timeout=timedelta(seconds=20),
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+        except Exception:  # noqa: BLE001 — email must not break the booking
+            pass
+
+    if s.reminder_minutes > 0:
+        from workflows.reminder import ReminderWorkflow, ReminderInput
+        try:
+            await workflow.start_child_workflow(
+                ReminderWorkflow.run,
+                ReminderInput(
+                    tenant_id=s.tenant_id, booking_id=booking_id,
+                    business_name=s.business_name_for_email or s.business_name,
+                    slot=s.slot, reminder_minutes=s.reminder_minutes,
+                ),
+                id=f"reminder:{s.tenant_id}:{booking_id}",
+                parent_close_policy=ParentClosePolicy.ABANDON,
+                id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+            )
+        except Exception:  # noqa: BLE001 — reminder scheduling is non-critical
+            pass
 
 
 async def _notify_compensated(req: dict[str, Any]) -> None:

@@ -67,3 +67,13 @@ default = 8
 type = "number"
 label = "Deposit / no-show fee (in minor units, e.g. paise; 0 = no deposit)"
 default = 0
+
+[config_schema.reminder_minutes]
+type = "number"
+label = "Reminder before the booking (minutes; 0 = no reminder)"
+default = 30
+
+[config_schema.confirm_customer]
+type = "boolean"
+label = "Email the customer a booking confirmation"
+default = true

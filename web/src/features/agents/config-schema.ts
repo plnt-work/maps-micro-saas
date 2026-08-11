@@ -16,6 +16,7 @@ export function initFromSchema(schema: ConfigSchema | undefined): ConfigValue {
     else if (field.type === "list") out[key] = [];
     else if (field.type === "time-range") out[key] = {};
     else if (field.type === "number") out[key] = 0;
+    else if (field.type === "boolean") out[key] = false;
     else out[key] = "";
   }
   return out;
