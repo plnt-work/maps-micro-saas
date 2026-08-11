@@ -62,3 +62,8 @@ default = 1
 type = "number"
 label = "Maximum party size"
 default = 8
+
+[config_schema.deposit_cents]
+type = "number"
+label = "Deposit / no-show fee (in minor units, e.g. paise; 0 = no deposit)"
+default = 0

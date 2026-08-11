@@ -14,6 +14,7 @@
  */
 import type { Business, Vertical } from "./types";
 import type { StorefrontBusiness } from "../../lib/api/storefront";
+import type { AreaBusiness } from "../../lib/api/discovery";
 
 const VERTICAL_KEYWORDS: Record<Vertical, string[]> = {
   restaurant: ["restaurant", "cafe", "café", "food", "dining", "eatery", "bar", "bistro"],
@@ -53,6 +54,9 @@ export function businessFromStorefront(
   tenantId: string,
 ): Business {
   const located = hasCoords(b);
+  const gallery = (b.photos ?? [])
+    .filter((p) => p && p.url)
+    .map((p) => ({ url: p.url, attribution: p.attribution }));
   return {
     place_id: b.id || `tenant:${tenantId}`,
     display_name: b.name,
@@ -62,9 +66,33 @@ export function businessFromStorefront(
     address: b.address,
     source: "storefront",
     noLocation: !located,
-    hours: b.hours,
     phone: b.phone,
-    web: b.web,
-    // rating / user_ratings / photos deliberately omitted — no fabricated data.
+    web: b.website,
+    summary: b.summary || undefined,
+    priceLevel: b.price_level || undefined,
+    // Real Google-derived values only; left undefined when the backend
+    // returned null (Places disabled / manual claim) — never fabricated.
+    rating: typeof b.rating === "number" ? b.rating : undefined,
+    user_ratings: typeof b.user_rating_count === "number" ? b.user_rating_count : undefined,
+    gallery: gallery.length ? gallery : undefined,
+    hoursLines: b.hours?.weekday_descriptions?.length ? b.hours.weekday_descriptions : undefined,
+    openNow: typeof b.hours?.open_now === "boolean" ? b.hours.open_now : undefined,
+  };
+}
+
+/**
+ * Adapt a lightweight map-discovery pin (`/v1/places/area`) into `Business`.
+ * Rich fields (photos/rating/hours) load from the storefront when the pin is
+ * selected; the pin itself carries only what's needed to place + label it.
+ */
+export function businessFromArea(b: AreaBusiness): Business {
+  return {
+    place_id: b.place_id,
+    display_name: b.name,
+    vertical: verticalForCategory(b.category) || "restaurant",
+    lat: b.lat,
+    lng: b.lng,
+    address: b.address,
+    source: "storefront",
   };
 }

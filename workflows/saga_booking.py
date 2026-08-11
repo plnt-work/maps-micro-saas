@@ -41,6 +41,14 @@ class SagaInput:
     user_contact: str
     provider: str = "house_rules"
     business_name: str = ""
+    # Fidelity — persisted on the booking so the merchant can prep.
+    party_size: int = 0
+    customer_name: str = ""
+    vertical: str = ""
+    # Deposit / no-show protection — when > 0, a Stripe PaymentIntent is
+    # created and the booking waits on the customer paying it.
+    deposit_cents: int = 0
+    deposit_currency: str = ""
     # Test hook: when set, the notify activity raises so compensation runs.
     force_fail_step: str | None = None
     force_backend: str | None = None
@@ -49,8 +57,11 @@ class SagaInput:
 @dataclass
 class SagaResult:
     booking_id: str | None
-    status: str         # confirmed | compensated | failed
+    status: str         # confirmed | requires_deposit | compensated | failed
     note: str = ""
+    # Present when status == "requires_deposit": the payload the client needs
+    # to mount Stripe's Payment Element.
+    deposit: dict[str, Any] | None = None
 
 
 def idempotency_key(session_id: str, business_id: str, slot: str) -> str:
@@ -71,8 +82,24 @@ def _booking_request(s: SagaInput) -> dict[str, Any]:
             "user_contact": s.user_contact,
             "idempotency_key": key,
             "provider": s.provider,
+            "party_size": s.party_size,
+            "customer_name": s.customer_name,
+            "vertical": s.vertical,
+            # A deposit-required booking starts life pending_payment; the
+            # collect_deposit step attaches the intent, settle confirms it.
+            "status": "pending_payment" if s.deposit_cents > 0 else "confirmed",
+            "deposit_cents": s.deposit_cents,
         },
         "force_backend": s.force_backend,
+    }
+
+
+def _deposit_request(s: SagaInput, booking_id: str) -> dict[str, Any]:
+    return {
+        "tenant_id": s.tenant_id,
+        "booking_id": booking_id,
+        "amount_cents": s.deposit_cents,
+        "currency": s.deposit_currency,
     }
 
 
@@ -126,6 +153,25 @@ async def run_booking_saga(s: SagaInput) -> SagaResult:
             booking_id=None, status="failed",
             note=f"create_booking returned no booking_id: {create.get('error') or 'unknown'}",
         )
+
+    # ─── step 1b: collect_deposit (only when a deposit is configured) ───
+    # When a deposit is created, the booking waits on the customer paying it
+    # via Stripe's Payment Element; notify fires later at settle time. When
+    # Stripe is disabled the activity confirms the booking and returns {}, so
+    # we fall through to notify as normal.
+    if s.deposit_cents > 0:
+        deposit = await workflow.execute_activity(
+            "collect_deposit",
+            args=[_deposit_request(s, booking_id)],
+            start_to_close_timeout=timedelta(seconds=20),
+            retry_policy=RetryPolicy(maximum_attempts=2),
+        )
+        if isinstance(deposit, dict) and deposit.get("client_secret"):
+            return SagaResult(
+                booking_id=booking_id, status="requires_deposit",
+                note="deposit required — awaiting customer payment",
+                deposit=deposit,
+            )
 
     # ─── step 2: notify_booking (can fail → compensation) ───
     try:

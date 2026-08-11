@@ -23,7 +23,7 @@ example = "find me an appointment at Joe's Pizza tomorrow at 7pm"
 
 [response_schema]
 type = "object"
-required = ["kind", "business_query", "service", "date_hint"]
+required = ["kind", "business_query", "service", "date_hint", "party_size"]
 additionalProperties = false
 
 [response_schema.properties.kind]
@@ -38,6 +38,10 @@ type = "string"
 
 [response_schema.properties.date_hint]
 type = "string"
+
+[response_schema.properties.party_size]
+type = "integer"
+description = "Number of people / party size when stated (table for 4 → 4); 0 when not mentioned."
 
 [graph]
 can_spawn = []

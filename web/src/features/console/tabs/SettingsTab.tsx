@@ -23,7 +23,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/AlertDialog";
 import { absoluteFromSeconds } from "@/lib/format";
-import { useBusiness, usePatchBusiness } from "@/lib/queries/admin";
+import { useBusiness, usePatchBusiness, useSetPublished } from "@/lib/queries/admin";
 import { LocationPicker, type LatLng } from "@/features/onboard/LocationPicker";
 import PageHeader from "../PageHeader";
 
@@ -48,6 +48,10 @@ export default function SettingsTab({ tenantId, tenant, onDelete }: Props) {
         <Row label="Home" value={<span className="font-mono text-[12px] break-all">{tenant?.home ?? "—"}</span>} />
         <Row label="Created" value={tenant ? absoluteFromSeconds(tenant.created_at) : "—"} />
       </Card>
+
+      <PublishCard tenantId={tenantId} />
+
+      <ProfileCard tenantId={tenantId} />
 
       <LocationCard tenantId={tenantId} />
 
@@ -100,6 +104,167 @@ export default function SettingsTab({ tenantId, tenant, onDelete }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+/**
+ * Publish card — the go-live gate. A claimed business is a draft (not on the
+ * public map) until the merchant publishes it; publishing needs a location.
+ * The Google-verified owner email is shown as the trust signal.
+ */
+function PublishCard({ tenantId }: { tenantId: string }) {
+  const bizQ = useBusiness(tenantId);
+  const publish = useSetPublished(tenantId);
+  const published = bizQ.data?.published ?? false;
+  const hasLocation = bizQ.data?.lat != null && bizQ.data?.lng != null;
+
+  return (
+    <Card
+      title="Publish"
+      subtitle="Draft businesses aren't shown on the public map. Publish to go live."
+    >
+      {bizQ.isLoading ? (
+        <div className="h-12 w-full rounded-md bg-coal-500 animate-pulse-soft" />
+      ) : (
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <Badge tone={published ? "ok" : "neutral"}>
+                {published ? "Live on map" : "Draft"}
+              </Badge>
+              {bizQ.data?.owner_email && (
+                <span className="text-[11.5px] text-coal-200">
+                  owner {bizQ.data.owner_email} (Google-verified)
+                </span>
+              )}
+            </div>
+            {!hasLocation && (
+              <span className="text-[11.5px] text-amber">
+                Set a location below before publishing.
+              </span>
+            )}
+          </div>
+          <Button
+            size="sm"
+            variant={published ? "outline" : "solid"}
+            disabled={publish.isPending || (!published && !hasLocation)}
+            onClick={() => publish.mutate(!published)}
+          >
+            {publish.isPending ? "Saving…" : published ? "Unpublish" : "Publish"}
+          </Button>
+        </div>
+      )}
+      {publish.isError && (
+        <span className="text-[12px] text-rust">Couldn't update — try again.</span>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Editable profile card — name, category, contact, and the one-line summary
+ * that grounds the agent. Seeded from Google Place Details at claim; edits win
+ * over the seed. Ratings/photos are Google-owned (shown live on the storefront,
+ * not editable here), so they're intentionally absent.
+ */
+function ProfileCard({ tenantId }: { tenantId: string }) {
+  const bizQ = useBusiness(tenantId);
+  return (
+    <Card title="Business profile" subtitle="What customers see. Seeded from Google, edit anything.">
+      {bizQ.isLoading ? (
+        <div className="h-40 w-full rounded-md bg-coal-500 animate-pulse-soft" />
+      ) : bizQ.isError || !bizQ.data ? (
+        <p className="text-[12.5px] text-coal-200">
+          No business record yet — claim one during onboarding.
+        </p>
+      ) : (
+        <ProfileEditor
+          key={`${tenantId}:${bizQ.data.name}:${bizQ.data.phone}:${bizQ.data.website}`}
+          tenantId={tenantId}
+          data={bizQ.data}
+        />
+      )}
+    </Card>
+  );
+}
+
+function ProfileEditor({ tenantId, data }: { tenantId: string; data: import("@/lib/api/admin-v2").Business }) {
+  const patch = usePatchBusiness(tenantId);
+  const [name, setName] = useState(data.name ?? "");
+  const [category, setCategory] = useState(data.category ?? "");
+  const [phone, setPhone] = useState(data.phone ?? "");
+  const [website, setWebsite] = useState(data.website ?? "");
+  const [summary, setSummary] = useState(data.summary ?? "");
+
+  const dirty =
+    name !== (data.name ?? "") ||
+    category !== (data.category ?? "") ||
+    phone !== (data.phone ?? "") ||
+    website !== (data.website ?? "") ||
+    summary !== (data.summary ?? "");
+
+  const save = () =>
+    patch.mutate({
+      name: name.trim() || undefined,
+      category: category.trim() || undefined,
+      phone: phone.trim() || undefined,
+      website: website.trim() || undefined,
+      summary: summary.trim() || undefined,
+    });
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3">
+        <TextField label="Name" value={name} onChange={setName} />
+        <TextField label="Category" value={category} onChange={setCategory} placeholder="e.g. Restaurant" />
+        <TextField label="Phone" value={phone} onChange={setPhone} placeholder="+91 …" />
+        <TextField label="Website" value={website} onChange={setWebsite} placeholder="https://…" />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[10.5px] uppercase tracking-wide text-coal-200">
+          Summary <span className="normal-case text-coal-300">— one line the agent greets with</span>
+        </span>
+        <textarea
+          value={summary}
+          onChange={(e) => setSummary(e.target.value)}
+          rows={2}
+          placeholder="Family-run rolls & shawarma since 1998."
+          className="rounded-md border border-coal-500 bg-coal-700/60 px-3 py-2 text-[13px] text-coal-50 placeholder:text-coal-300 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+        />
+      </div>
+      <div className="flex items-center gap-3">
+        <Button size="sm" onClick={save} disabled={!dirty || patch.isPending}>
+          {patch.isPending ? "Saving…" : "Save profile"}
+        </Button>
+        {patch.isSuccess && !dirty && <Badge tone="ok">Saved</Badge>}
+        {patch.isError && <span className="text-[12px] text-rust">Save failed — try again.</span>}
+      </div>
+    </>
+  );
+}
+
+function TextField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[10.5px] uppercase tracking-wide text-coal-200">{label}</span>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="h-9 rounded-md border border-coal-500 bg-coal-700/60 px-3 text-[13px] text-coal-50 placeholder:text-coal-300 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+      />
     </div>
   );
 }

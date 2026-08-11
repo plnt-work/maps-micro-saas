@@ -1,14 +1,12 @@
 /**
- * Admin v2 client — typed wrappers around the endpoints the MA stream is
- * building under task #8. Shape matches the spec exactly; if the backend
- * renames a field, this is the one file to edit.
+ * Admin v2 client — typed wrappers around the live admin-v2 endpoints. Shape
+ * matches the backend exactly; if the backend renames a field, this is the one
+ * file to edit.
  *
  * Each function returns the parsed body or throws. The query hooks in
- * lib/queries/ wrap these with react-query for caching/polling.
- *
- * In dev (`VITE_ADMIN_MOCK=1` or the endpoint 404s) the hooks fall back
- * to lib/api/admin-mocks.ts. That swap is owned by the hook, not by these
- * client functions — they're the live path.
+ * lib/queries/ wrap these with react-query for caching/polling. There is no
+ * mock fallback — the endpoints are live and a fresh tenant renders empty
+ * states, not seeded demo data.
  */
 const BASE = "/v1/admin";
 const MARKETPLACE = "/v1/marketplace";
@@ -99,6 +97,10 @@ export interface Booking {
   idempotency_key: string;
   /** Unix seconds (per backend convention). */
   created_at: number;
+  /** Fidelity — what the merchant needs to prep. null when not captured. */
+  party_size?: number | null;
+  customer_name?: string | null;
+  vertical?: string | null;
 }
 
 export interface BookingsQuery {
@@ -421,6 +423,33 @@ export interface Business {
   address: string | null;
   lat: number | null;
   lng: number | null;
+  category?: string | null;
+  phone?: string | null;
+  website?: string | null;
+  summary?: string | null;
+  price_level?: string | null;
+  /** Structured Google hours ({weekday_descriptions, periods, open_now}); the
+   *  merchant edits contact/summary here, hours stay as seeded for now. */
+  hours?: Record<string, unknown> | null;
+  /** Go-live gate — false until the merchant publishes; only published
+   *  tenants appear in public map discovery. */
+  published?: boolean;
+  /** Google-verified owner email captured at claim (OAuth). */
+  owner_email?: string | null;
+}
+
+/** Merchant-editable business fields. lat/lng/address drive the map pin;
+ *  the rest are the profile. Only sent keys are patched. */
+export interface BusinessPatch {
+  lat?: number;
+  lng?: number;
+  address?: string;
+  name?: string;
+  category?: string;
+  phone?: string;
+  website?: string;
+  summary?: string;
+  price_level?: string;
 }
 
 /** GET the tenant's business record. Falls back gracefully (the caller
@@ -434,16 +463,42 @@ export async function getBusiness(tenantId: string): Promise<Business> {
   return r.json();
 }
 
-/** PATCH lat/lng/address. Returns the updated business. */
+/** PATCH the editable business fields. Returns the updated business. */
 export async function patchBusiness(
   tenantId: string,
-  body: { lat?: number; lng?: number; address?: string },
+  body: BusinessPatch,
 ): Promise<Business> {
   const r = await fetch(
     `${BASE}/tenants/${encodeURIComponent(tenantId)}/business`,
     { method: "PATCH", headers: headers(), body: JSON.stringify(body) },
   );
   if (!r.ok) throw new Error(`patchBusiness ${r.status}: ${await r.text()}`);
+  return r.json();
+}
+
+/** Publish / unpublish the tenant (go live on the map). */
+export async function setPublished(
+  tenantId: string,
+  published: boolean,
+): Promise<{ published: boolean }> {
+  const r = await fetch(
+    `${BASE}/tenants/${encodeURIComponent(tenantId)}/publish`,
+    { method: "PATCH", headers: headers(), body: JSON.stringify({ published }) },
+  );
+  if (!r.ok) throw new Error(`setPublished ${r.status}: ${await r.text()}`);
+  return r.json();
+}
+
+/** GDPR erasure — purge one user's bookings + audit history from a tenant. */
+export async function deleteUserData(
+  tenantId: string,
+  userId: string,
+): Promise<{ bookings_removed: number; audit_events_removed: number }> {
+  const r = await fetch(
+    `${BASE}/tenants/${encodeURIComponent(tenantId)}/users/${encodeURIComponent(userId)}`,
+    { method: "DELETE", headers: headers() },
+  );
+  if (!r.ok) throw new Error(`deleteUserData ${r.status}`);
   return r.json();
 }
 

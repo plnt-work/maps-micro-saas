@@ -40,16 +40,16 @@ def _activities():
     if STUB_ACTIVITY:
         from workflows.stub_activities import (
             stub_run_microagent, stub_notify_booking, stub_installed_agents,
-            stub_tenant_business, stub_real_availability,
+            stub_tenant_business, stub_real_availability, stub_collect_deposit,
         )
         return [stub_run_microagent, stub_notify_booking, stub_installed_agents,
-                stub_tenant_business, stub_real_availability]
+                stub_tenant_business, stub_real_availability, stub_collect_deposit]
     from workflows.activities import (
         run_microagent, notify_booking, create_order, cancel_order,
-        installed_agents, tenant_business, real_availability,
+        installed_agents, tenant_business, real_availability, collect_deposit,
     )
     return [run_microagent, notify_booking, create_order, cancel_order,
-            installed_agents, tenant_business, real_availability]
+            installed_agents, tenant_business, real_availability, collect_deposit]
 
 
 async def main() -> None:
@@ -73,7 +73,8 @@ async def main() -> None:
         "httpx", "httpcore", "h11", "h2", "hpack", "anyio", "sniffio",
         "openai", "sqlite3",
         "plnt", "workflows.activities", "workflows.bookings_store",
-        "services", "services.places", "tenancy", "tenancy.factory",
+        "services", "services.places", "services.payments",
+        "tenancy", "tenancy.factory",
         "memory", "memory.memori_adapter", "memory.preload",
         # MA-P1: agent loop + tool registry are activity-side; the sandbox
         # would otherwise re-validate their httpx/sqlite imports every

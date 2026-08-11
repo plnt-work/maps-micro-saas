@@ -63,10 +63,42 @@ def test_storefront_business_and_no_agents(client):
     assert body["tenant_id"] == TID
     assert set(body) == {"tenant_id", "business", "agents"}
     biz = body["business"]
-    assert set(biz) == {"name", "address", "lat", "lng", "category"}
+    # Rich hybrid profile: merchant-editable seed + live Google fields. With no
+    # Places key in tests, live fields degrade to null/empty (not fabricated).
+    assert {"name", "address", "lat", "lng", "category",
+            "phone", "website", "summary", "hours",
+            "rating", "user_rating_count", "photos"} <= set(biz)
     assert biz["name"] == "Bakasur"
     assert biz["lat"] == 12.97 and biz["lng"] == 77.59
+    assert biz["rating"] is None and biz["photos"] == []
     assert body["agents"] == []
+
+
+def test_storefront_merges_live_google_fields(client, monkeypatch):
+    """Rating/photos come from live Place Details (never persisted) and are
+    layered over the stored seed; photos are exposed as proxied URLs."""
+    c, _ = client
+    _provision({
+        "place_id": "gp1", "name": "Bakasur", "address": "12 MG Rd", "lat": 1.0, "lng": 2.0,
+    })
+
+    from services.places import PlaceDetails
+    import surface.storefront as sf
+
+    fake = PlaceDetails(
+        place_id="gp1", name="Bakasur", address="12 MG Rd", latitude=1.0, longitude=2.0,
+        types=["restaurant"], category="Restaurant", phone="+91 22 1234",
+        website="https://bakasur.example", price_level="PRICE_LEVEL_MODERATE",
+        summary="Legendary rolls.", hours={"weekday_descriptions": ["Mon: 9–9"], "periods": [], "open_now": True},
+        rating=4.6, user_rating_count=812,
+        photos=[{"name": "places/gp1/photos/a", "width": 800, "height": 600, "attribution": "A"}],
+    )
+    monkeypatch.setattr(sf, "_live_details", lambda pid: fake if pid == "gp1" else None)
+
+    biz = c.get(f"/v1/tenants/{TID}/storefront").json()["business"]
+    assert biz["rating"] == 4.6 and biz["user_rating_count"] == 812
+    assert biz["phone"] == "+91 22 1234" and biz["website"] == "https://bakasur.example"
+    assert biz["photos"] == [{"url": f"/v1/tenants/{TID}/photo/0", "attribution": "A"}]
 
 
 def test_storefront_null_business(client):

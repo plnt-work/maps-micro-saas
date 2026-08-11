@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Users } from "lucide-react";
 
-import { useUsers, useUser } from "@/lib/queries/admin";
+import { useUsers, useUser, useDeleteUserData } from "@/lib/queries/admin";
 import { BookingStatusBadge, SessionStatusBadge } from "../badges";
 import PageHeader from "../PageHeader";
 import {
@@ -114,6 +114,7 @@ function UserDrawer({
   onJumpToConversations: () => void;
 }) {
   const { data, isLoading } = useUser(tenantId, userId);
+  const erase = useDeleteUserData(tenantId);
 
   return (
     <DrawerContent size="lg">
@@ -167,10 +168,23 @@ function UserDrawer({
           )}
         </section>
       </DrawerBody>
-      <DrawerFooter>
+      <DrawerFooter className="justify-between">
         <Button variant="outline" size="sm" onClick={onJumpToConversations}>
           View all conversations →
         </Button>
+        {erase.isSuccess ? (
+          <Badge tone="ok">Data erased</Badge>
+        ) : (
+          <Button
+            variant="danger"
+            size="sm"
+            disabled={erase.isPending}
+            onClick={() => erase.mutate(userId)}
+            title="GDPR erasure — deletes this user's bookings + audit history"
+          >
+            {erase.isPending ? "Erasing…" : "Delete data (GDPR)"}
+          </Button>
+        )}
       </DrawerFooter>
     </DrawerContent>
   );

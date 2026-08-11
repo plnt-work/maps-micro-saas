@@ -31,6 +31,14 @@ _SCHEMA: dict[str, Any] = {
             "minimum": 1,
             "maximum": 10,
         },
+        "location": {
+            "type": "object",
+            "description": (
+                "Optional {lat, lng} to bias results toward the user's "
+                "location. Pass the provided `user_location` when available."
+            ),
+            "properties": {"lat": {"type": "number"}, "lng": {"type": "number"}},
+        },
     },
     "required": ["query"],
 }
@@ -38,6 +46,7 @@ _SCHEMA: dict[str, Any] = {
 
 def _places_text_search(
     ctx: TenantContext, *, query: str, max_results: int = 5,
+    location: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Tool body. Returns {candidates, source, enabled}.
 
@@ -48,7 +57,11 @@ def _places_text_search(
     if not places_svc.is_enabled():
         return {"enabled": False, "candidates": [], "source": "disabled"}
 
-    hits = places_svc.search(query, max_results=max(1, min(int(max_results), 10)))
+    bias: tuple[float, float] | None = None
+    if isinstance(location, dict) and location.get("lat") is not None \
+            and location.get("lng") is not None:
+        bias = (float(location["lat"]), float(location["lng"]))
+    hits = places_svc.search(query, max_results=max(1, min(int(max_results), 10)), bias=bias)
     candidates = [
         {
             "name": p.name,

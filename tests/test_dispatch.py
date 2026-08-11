@@ -190,7 +190,7 @@ async def _run_turn_with_business(
 
 async def test_claimed_business_skips_resolve_reaches_availability():
     # Storefront: the tenant's own business is used directly; resolve_business
-    # is never dispatched, and check_availability still runs against it.
+    # discovery is never dispatched, and slots still come back.
     tid = "bakasur"
     _install(tid, "booking-restaurant", "0.9.1")
     business = {"name": "Bakasur", "category": "restaurant",
@@ -199,7 +199,10 @@ async def test_claimed_business_skips_resolve_reaches_availability():
         tid, "book a table tomorrow", business)
 
     assert "resolve_business" not in roles          # discovery skipped
-    assert "check_availability" in roles            # went straight to availability
+    # The LLM check_availability skill is bypassed — the tenant's booking agent
+    # drives real (config or per-vertical default) availability. Slots still
+    # arrive as a check_availability reply.
+    assert "check_availability" not in roles
 
     resolve_reply = next(r for r in replies if r["role"] == "resolve_business")
     assert resolve_reply["content"]["source"] == "storefront"
@@ -216,7 +219,11 @@ async def test_no_claimed_business_still_resolves():
         tid, "book a table at Joey's tomorrow", None)
 
     assert "resolve_business" in roles
-    assert "check_availability" in roles
+    # Availability is served by the booking agent's real_availability, so the
+    # LLM check_availability skill isn't dispatched; the reply still carries slots.
+    assert "check_availability" not in roles
+    avail = next(r for r in replies if r["role"] == "check_availability")
+    assert avail["content"]["slots"]
 
 
 async def test_greeting_names_claimed_business():

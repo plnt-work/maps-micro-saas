@@ -18,6 +18,8 @@ from surface.bookings_v2 import router as bookings_v2_router
 from surface.catalogue_admin import router as catalogue_admin_router
 from surface.docs_upload import router as docs_upload_router
 from surface.onboard import router as onboard_router
+from surface.discovery import router as discovery_router
+from surface.payments import router as payments_router
 from surface.push import router as push_router
 from surface.storefront import router as storefront_router
 from surface.venues import router as venues_router
@@ -45,6 +47,21 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # Per-IP rate limiting (abuse protection). Tunable via PLNT_CLOUD_HTTP_RATE.
+    from surface.ratelimit import rate_limit_middleware
+    app.middleware("http")(rate_limit_middleware)
+
+    @app.get("/")
+    def root() -> dict[str, str]:
+        """Friendly landing for anyone who opens the API host directly — this
+        port is the JSON API, not the web app."""
+        return {
+            "service": "plnt-cloud API",
+            "note": "This is the JSON API. The web app runs at http://localhost:5173/atlas",
+            "health": "/v1/health",
+            "docs": "/docs",
+        }
+
     @app.get("/v1/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -63,7 +80,9 @@ def create_app() -> FastAPI:
     app.include_router(bookings_v2_router)
     app.include_router(catalogue_admin_router)
     app.include_router(docs_upload_router)
+    app.include_router(discovery_router)
     app.include_router(onboard_router)
+    app.include_router(payments_router)
     app.include_router(push_router)
     app.include_router(storefront_router)
     app.include_router(venues_router)

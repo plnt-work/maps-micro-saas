@@ -69,12 +69,18 @@ async def test_closed_day_returns_empty(tmp_home):
 
 
 @pytest.mark.asyncio
-async def test_unconfigured_agent_falls_back(tmp_home):
-    # Installed with default config (no open_hours) → not configured.
+async def test_unconfigured_agent_uses_vertical_default(tmp_home):
+    # Installed with no schedule config → falls back to the per-vertical
+    # default (lunch + dinner turns) so slots are real/bounded, not
+    # LLM-invented. The merchant's own config always overrides this.
     _install("booking-restaurant", "0.9.1", {"confirm_before_mutation": True})
     out = await _availability(slug="booking-restaurant", date="2026-08-14")
-    assert out["configured"] is False
-    assert out["slots"] == []
+    assert out["configured"] is True
+    # Default lunch 12:00–15:00 + dinner 19:00–23:00, 90-min turns.
+    assert out["slots"] == [
+        "2026-08-14T12:00:00", "2026-08-14T13:30:00",
+        "2026-08-14T19:00:00", "2026-08-14T20:30:00", "2026-08-14T22:00:00",
+    ]
 
 
 @pytest.mark.asyncio

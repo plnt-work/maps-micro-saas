@@ -103,3 +103,33 @@ def read_events(tenant_id: str) -> list[dict[str, Any]]:
     except OSError:
         return []
     return out
+
+
+def purge_user(tenant_id: str, user_id: str) -> int:
+    """Delete all audit events for one user (GDPR erasure). Rewrites the log
+    without that user's lines. Returns the number of events removed."""
+    path = _audit_path(tenant_id)
+    if not path.exists() or not user_id:
+        return 0
+    with _lock_for(tenant_id):
+        kept: list[str] = []
+        removed = 0
+        try:
+            with path.open() as f:
+                for line in f:
+                    line_stripped = line.rstrip("\n")
+                    if not line_stripped:
+                        continue
+                    try:
+                        evt = json.loads(line_stripped)
+                    except json.JSONDecodeError:
+                        kept.append(line_stripped)
+                        continue
+                    if str(evt.get("user_id") or "") == user_id:
+                        removed += 1
+                    else:
+                        kept.append(line_stripped)
+        except OSError:
+            return 0
+        path.write_text("\n".join(kept) + ("\n" if kept else ""))
+        return removed

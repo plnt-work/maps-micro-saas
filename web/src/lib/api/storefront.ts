@@ -14,8 +14,15 @@
  * off a thrown error rather than assuming the payload is present.
  */
 
-/** Business as the backend knows it — a narrower shape than the seed's
- *  `Business` type (no rating/photos/menu, which are seed-only for now). */
+/** Structured opening hours from Google Place Details. */
+export interface StorefrontHours {
+  weekday_descriptions?: string[];
+  periods?: unknown[];
+  open_now?: boolean | null;
+}
+
+/** Business as the backend knows it — a hybrid of merchant-editable seed
+ *  fields and live Google-owned fields (rating/photos, which may be null). */
 export interface StorefrontBusiness {
   /** Backend business id — flows into the `[biz:<id> …]` envelope. */
   id?: string;
@@ -26,8 +33,14 @@ export interface StorefrontBusiness {
   lng?: number | null;
   category?: string;
   phone?: string;
-  web?: string;
-  hours?: string;
+  website?: string;
+  summary?: string;
+  price_level?: string;
+  hours?: StorefrontHours | null;
+  /** Live Google fields — null when Places is disabled or the place is manual. */
+  rating?: number | null;
+  user_rating_count?: number | null;
+  photos?: { url: string; attribution?: string }[];
 }
 
 /** An installed + enabled agent for this tenant. `slug` is the routing key

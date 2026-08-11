@@ -91,12 +91,21 @@ class HouseRulesAdapter(ProviderAdapter):
         return out
 
     def _salon_slots(self, d: date, service_name: str) -> list[dict[str, str]]:
-        """Per-stylist {time, stylist} slots stepped by the service duration."""
+        """Per-stylist {time, stylist} slots stepped by the service duration.
+
+        When the requested service isn't named in the config (or none was
+        requested), fall back to the first configured service's duration so the
+        customer still gets real slots rather than an empty offer."""
+        services = self._schedule.get("services") or []
         durations = {
             str(s.get("name") or "").lower(): int(s.get("duration_min") or 0)
-            for s in self._schedule.get("services") or []
+            for s in services
         }
         duration = durations.get(service_name.lower())
+        if not duration:
+            # Unmatched / unspecified service → first service's duration.
+            duration = next((int(s.get("duration_min") or 0) for s in services
+                             if s.get("duration_min")), 0)
         if not duration:
             return []
         out: list[dict[str, str]] = []

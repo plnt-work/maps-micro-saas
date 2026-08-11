@@ -134,10 +134,22 @@ async def ws_handler(
 
     async def inbound() -> None:
         """Forward client messages → workflow signals."""
+        from surface.ratelimit import chat_allow
+
         try:
             while not stop.is_set():
                 msg = await ws.receive_text()
                 if not msg:
+                    continue
+                # Per-connection flood guard — a client can't spam the agent loop.
+                if not chat_allow(tenant_id, user_id, session_id):
+                    await ws.send_json({"event": "rate_limited",
+                                        "detail": "slow down — too many messages"})
+                    continue
+                # Cap message size so a giant payload can't blow up the prompt.
+                if len(msg) > 4000:
+                    await ws.send_json({"event": "error", "where": "inbound",
+                                        "detail": "message too long"})
                     continue
                 await handle.signal("user_message", msg)
                 await ws.send_json({"event": "ack", "received_chars": len(msg)})

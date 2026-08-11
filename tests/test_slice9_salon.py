@@ -59,17 +59,24 @@ def test_salon_slots_per_stylist_stepped_by_duration():
     ]
 
 
-def test_salon_closed_date_and_unknown_service_empty():
+def test_salon_closed_date_empty_and_unknown_service_falls_back():
     from providers.house_rules import HouseRulesAdapter
 
     adapter = HouseRulesAdapter(schedule=SALON_SCHEDULE)
+    # Closed date → empty regardless of service.
     assert adapter.availability(
         provider_id="house", date_iso="2026-08-21", service_name="Haircut",
     ) == []
+    # Unknown or unspecified service on an open date falls back to the first
+    # configured service's duration (Haircut, 45m) rather than an empty offer —
+    # the customer always gets real slots.
+    haircut = adapter.availability(
+        provider_id="house", date_iso="2026-08-14", service_name="Haircut",
+    )
     assert adapter.availability(
         provider_id="house", date_iso="2026-08-14", service_name="Facial",
-    ) == []
-    assert adapter.availability(provider_id="house", date_iso="2026-08-14") == []
+    ) == haircut
+    assert adapter.availability(provider_id="house", date_iso="2026-08-14") == haircut
 
 
 def test_restaurant_schedule_unchanged():

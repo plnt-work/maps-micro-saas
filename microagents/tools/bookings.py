@@ -33,6 +33,9 @@ _UPSERT_SCHEMA: dict[str, Any] = {
         "business_id": {"type": "string", "description": "Business identifier (Place ID or internal id)."},
         "slot": {"type": "string", "description": "ISO 8601 slot datetime, e.g. 2026-06-22T19:00:00."},
         "user_contact": {"type": "string", "description": "Phone or email to attach to the booking."},
+        "party_size": {"type": "integer", "description": "Number of people; 0 when unknown. Pass through from inputs."},
+        "customer_name": {"type": "string", "description": "Customer name when known. Pass through from inputs."},
+        "vertical": {"type": "string", "description": "Booking vertical (restaurant/salon/clinic). Pass through from inputs."},
     },
     "required": ["idempotency_key", "business_id", "slot"],
 }
@@ -45,6 +48,9 @@ def _bookings_upsert(
     business_id: str,
     slot: str,
     user_contact: str = "",
+    party_size: int = 0,
+    customer_name: str = "",
+    vertical: str = "",
 ) -> dict[str, Any]:
     """Tool body. Returns {booking_id, status, was_new}.
 
@@ -62,6 +68,9 @@ def _bookings_upsert(
         business_id=business_id,
         slot=slot,
         user_contact=user_contact,
+        party_size=(int(party_size) or None) if party_size else None,
+        customer_name=customer_name or None,
+        vertical=vertical or None,
     )
     return {
         "booking_id": bid,
@@ -85,11 +94,24 @@ def _bookings_cancel(
 ) -> dict[str, Any]:
     """Tool body. Returns {booking_id, status} where status is one of
     'cancelled' | 'already_cancelled' | 'not_found'. Idempotent.
+
+    If the booking had a paid deposit, it's refunded here (no-show protection
+    releases the hold on a legitimate cancellation / saga compensation).
     """
     from workflows.bookings_store import bookings_for
 
-    status = bookings_for(ctx.tenant_id).cancel(booking_id, reason)
-    return {"booking_id": booking_id, "status": status}
+    store = bookings_for(ctx.tenant_id)
+    booking = store.get(booking_id)
+    status = store.cancel(booking_id, reason)
+    refund_status = None
+    if status == "cancelled" and booking and booking.payment_status == "paid" \
+            and booking.payment_intent_id:
+        from services import payments
+        result = payments.refund(booking.payment_intent_id, reason=reason)
+        if result is not None:
+            store.set_payment(booking_id, payment_status="refunded")
+            refund_status = result.get("status")
+    return {"booking_id": booking_id, "status": status, "refund": refund_status}
 
 
 register(Tool(

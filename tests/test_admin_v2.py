@@ -119,6 +119,7 @@ def test_bookings_list_and_filters(client):
         assert set(b) == {
             "booking_id", "user_id", "business_id", "slot",
             "status", "idempotency_key", "created_at",
+            "party_size", "customer_name", "vertical",
         }
 
     r = c.get(f"/v1/admin/tenants/{TID}/bookings?status=cancelled", headers=AUTH)
@@ -234,12 +235,13 @@ def test_marketplace_surfaces_config_schema(client):
     by_slug = {a["slug"]: a for a in r.json()["agents"]}
 
     rest = by_slug["booking-restaurant"]["config_schema"]
-    assert set(rest) == {"open_hours", "turn_minutes", "party_min", "party_max"}
+    assert set(rest) == {"open_hours", "turn_minutes", "party_min", "party_max", "deposit_cents"}
     assert rest["turn_minutes"]["default"] == 90
     assert rest["party_max"]["default"] == 8
+    assert rest["deposit_cents"]["default"] == 0
 
     salon = by_slug["booking-salon"]["config_schema"]
-    assert set(salon) == {"services", "stylists"}
+    assert set(salon) == {"services", "stylists", "deposit_cents"}
 
     # enquiry declares no house-rules config.
     assert by_slug["enquiry-generic"]["config_schema"] == {}

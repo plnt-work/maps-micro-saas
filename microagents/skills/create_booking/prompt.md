@@ -16,6 +16,8 @@ output: `booking_id` and `status` come straight from the tool result.
 - `slot`: ISO 8601 datetime
 - `user_contact`: phone or email
 - `idempotency_key`: caller-supplied — re-runs with the same key MUST return the same booking_id
+- `party_size`, `customer_name`, `vertical`: fidelity fields — **pass these
+  straight through** to `bookings_upsert` exactly as given (party_size may be 0).
 
 ## Output shape (returned as your final message — JSON)
 

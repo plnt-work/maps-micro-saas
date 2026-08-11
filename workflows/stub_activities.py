@@ -257,6 +257,9 @@ def _stub_compute(req_dict: dict[str, Any]) -> dict[str, Any]:
             business_id=str(inputs.get("business_id") or ""),
             slot=str(inputs.get("slot") or ""),
             user_contact=str(inputs.get("user_contact") or ""),
+            party_size=(int(inputs.get("party_size") or 0) or None),
+            customer_name=(str(inputs.get("customer_name") or "") or None),
+            vertical=(str(inputs.get("vertical") or "") or None),
         )
         return {
             "role": role,
@@ -311,6 +314,16 @@ async def stub_real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
     from workflows.activities import real_availability
 
     return await real_availability(req_dict)
+
+
+@activity.defn(name="collect_deposit")
+async def stub_collect_deposit(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Deposit step in stub mode — delegates to the real activity, which talks
+    to Stripe when configured and otherwise confirms the booking and returns {}.
+    Deterministic without keys (no Stripe → no deposit)."""
+    from workflows.activities import collect_deposit
+
+    return await collect_deposit(req_dict)
 
 
 @activity.defn(name="notify_booking")

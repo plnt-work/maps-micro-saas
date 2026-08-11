@@ -179,17 +179,42 @@ async def tenant_business(req_dict: dict[str, Any]) -> dict[str, Any]:
     return {"business": biz if isinstance(biz, dict) else None}
 
 
+# Sensible per-vertical defaults so a freshly-claimed business offers real,
+# bounded slots immediately instead of the LLM inventing availability. A
+# merchant's own config always overrides these — they're the floor, not a cap.
+_DEFAULT_OPEN_HOURS = {d: [["12:00", "15:00"], ["19:00", "23:00"]]
+                       for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")}
+_DEFAULT_STYLIST_HOURS = {d: [["10:00", "18:00"]]
+                          for d in ("mon", "tue", "wed", "thu", "fri", "sat")}
+
+_DEFAULT_SCHEDULES: dict[str, dict[str, Any]] = {
+    "booking-restaurant": {
+        "open_hours": _DEFAULT_OPEN_HOURS,
+        "turn_minutes": 90,
+        "party_size_range": [1, 8],
+    },
+    "booking-salon": {
+        "services": [{"name": "Appointment", "duration_min": 45}],
+        "stylists": [{"name": "Any stylist", "hours": _DEFAULT_STYLIST_HOURS}],
+    },
+}
+
+
 def _config_to_schedule(slug: str, config: dict[str, Any]) -> dict[str, Any]:
     """Map an installed booking agent's config.json into a house_rules schedule.
 
     Restaurant config (open_hours/turn_minutes/party_min/party_max) and salon
     config (services/stylists) both feed providers.house_rules.HouseRulesAdapter.
+    When the merchant hasn't configured the essentials, fall back to a sensible
+    per-vertical default so availability is real (bounded) rather than
+    LLM-hallucinated.
     """
     if slug == "booking-salon":
-        return {
-            "services": list(config.get("services") or []),
-            "stylists": list(config.get("stylists") or []),
-        }
+        services = list(config.get("services") or [])
+        stylists = list(config.get("stylists") or [])
+        if services and stylists:
+            return {"services": services, "stylists": stylists}
+        return dict(_DEFAULT_SCHEDULES["booking-salon"])
     schedule: dict[str, Any] = {}
     if config.get("open_hours"):
         schedule["open_hours"] = config["open_hours"]
@@ -199,6 +224,10 @@ def _config_to_schedule(slug: str, config: dict[str, Any]) -> dict[str, Any]:
     hi = config.get("party_max")
     if lo is not None or hi is not None:
         schedule["party_size_range"] = [int(lo or 1), int(hi or 99)]
+    if not schedule.get("open_hours"):
+        # No usable restaurant config → default (covers unknown slugs too,
+        # which are treated as restaurant-style time-slot bookings).
+        return dict(_DEFAULT_SCHEDULES.get(slug) or _DEFAULT_SCHEDULES["booking-restaurant"])
     return schedule
 
 
@@ -256,14 +285,15 @@ async def real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
     bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
     config = _read_config(bundle_dir) if bundle_dir is not None else {}
     schedule = _config_to_schedule(slug, config)
+    deposit_cents = int(config.get("deposit_cents") or 0)
     adapter = HouseRulesAdapter(schedule)
     if not adapter.is_configured() or not date_iso:
-        return {"slots": [], "configured": False}
+        return {"slots": [], "configured": False, "deposit_cents": deposit_cents}
     slots = adapter.availability(
         provider_id=slug, date_iso=date_iso,
         party_size=party_size, service_name=service_name,
     )
-    return {"slots": slots, "configured": True}
+    return {"slots": slots, "configured": True, "deposit_cents": deposit_cents}
 
 
 @activity.defn(name="notify_booking")
@@ -300,6 +330,54 @@ async def notify_booking(req_dict: dict[str, Any]) -> dict[str, Any]:
         "sent": bool(result.get("sent", False)),
         "channel": str(result.get("channel") or "unknown"),
     }
+
+
+# ─────────────────────────────────────────────────────────── deposits (Stripe)
+
+
+@activity.defn(name="collect_deposit")
+async def collect_deposit(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Saga step — create a Stripe deposit PaymentIntent for a booking.
+
+    Returns a dict the workflow surfaces to the client so the browser can
+    mount the Payment Element:
+        {client_secret, publishable_key, amount_cents, currency, payment_intent_id}
+    On success the booking is marked `pending_payment` / `requires_payment`.
+
+    When Stripe is disabled or intent creation fails, returns {} and flips the
+    booking straight to `confirmed` (no deposit) so the saga proceeds normally
+    — a merchant who configured a deposit but hasn't wired Stripe still gets a
+    working booking rather than a stuck one.
+    """
+    from services import payments
+    from workflows.bookings_store import bookings_for
+
+    tenant_id = str(req_dict.get("tenant_id") or "")
+    booking_id = str(req_dict.get("booking_id") or "")
+    amount_cents = int(req_dict.get("amount_cents") or 0)
+    currency = str(req_dict.get("currency") or "") or payments.default_currency()
+    store = bookings_for(tenant_id)
+
+    intent = payments.create_deposit_intent(
+        amount_cents=amount_cents,
+        currency=currency,
+        metadata={"booking_id": booking_id, "tenant_id": tenant_id},
+    )
+    if intent and intent.get("client_secret"):
+        store.attach_deposit(
+            booking_id, payment_intent_id=intent["id"],
+            deposit_cents=amount_cents, currency=currency,
+        )
+        return {
+            "client_secret": intent["client_secret"],
+            "publishable_key": payments.publishable_key(),
+            "amount_cents": amount_cents,
+            "currency": currency,
+            "payment_intent_id": intent["id"],
+        }
+    # No deposit collected → confirm the booking outright.
+    store.set_payment(booking_id, payment_status="none", status="confirmed")
+    return {}
 
 
 # ─────────────────────────────────────────────────────────── orders (multi-service)

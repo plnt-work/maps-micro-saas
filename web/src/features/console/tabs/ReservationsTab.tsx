@@ -93,6 +93,15 @@ export default function ReservationsTab({ tenantId }: Props) {
         size: 200,
       },
       {
+        accessorKey: "party_size",
+        header: "Party",
+        cell: (info) => {
+          const n = info.getValue() as number | null | undefined;
+          return <span className="text-coal-100">{n ? `${n}` : "—"}</span>;
+        },
+        size: 70,
+      },
+      {
         accessorKey: "status",
         header: "Status",
         cell: (info) => <BookingStatusBadge status={info.getValue() as BookingStatus} />,
@@ -181,6 +190,9 @@ export default function ReservationsTab({ tenantId }: Props) {
               <dl className="grid grid-cols-[110px_1fr] gap-y-2.5 text-[12.5px]">
                 <Row label="User" value={selected.user_id} />
                 <Row label="Business id" value={<span className="font-mono">{selected.business_id}</span>} />
+                <Row label="Party size" value={selected.party_size ? `${selected.party_size}` : "—"} />
+                {selected.customer_name && <Row label="Name" value={selected.customer_name} />}
+                {selected.vertical && <Row label="Type" value={selected.vertical} />}
                 <Row label="Slot" value={slotFromIso(selected.slot)} />
                 <Row label="Slot (raw)" value={<span className="font-mono text-[11px]">{selected.slot}</span>} />
                 <Row label="Idempotency" value={<span className="font-mono text-[11px]">{selected.idempotency_key}</span>} />

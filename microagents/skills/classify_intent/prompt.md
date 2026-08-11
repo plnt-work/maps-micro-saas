@@ -23,14 +23,17 @@ Return ONE JSON object matching the response schema:
   "kind": "<one of: book | query | question | cancel | confirm | smalltalk>",
   "business_query": "<string or empty>",
   "service": "<string or empty>",
-  "date_hint": "<string or empty>"
+  "date_hint": "<string or empty>",
+  "party_size": <integer, 0 when not mentioned>
 }
 ```
 
 ## Rules
 
 - `kind` is REQUIRED. Pick the single best match.
-- The other three fields are optional — return empty strings when absent.
+- The string fields are optional — return empty strings when absent.
+- `party_size`: the number of people when the user states one ("table for
+  4" → 4, "the two of us" → 2, "just me" → 1); use `0` when not mentioned.
 - "book", "schedule", "reserve", "I want a table at X" → `book`
 - Searching or discovering businesses ("pizza near me", "find sushi places",
   "is there a good salon in Bandra?") → `query`
@@ -43,23 +46,23 @@ Return ONE JSON object matching the response schema:
 
 ## Examples
 
-User input: `find me an appointment at Joe's Pizza tomorrow at 7pm`
-→ `{"kind": "book", "business_query": "Joe's Pizza", "service": "appointment", "date_hint": "tomorrow at 7pm"}`
+User input: `find me a table for 4 at Joe's Pizza tomorrow at 7pm`
+→ `{"kind": "book", "business_query": "Joe's Pizza", "service": "appointment", "date_hint": "tomorrow at 7pm", "party_size": 4}`
 
 User input: `what time does Mario's open on Sunday?`
-→ `{"kind": "question", "business_query": "Mario's", "service": "", "date_hint": "Sunday"}`
+→ `{"kind": "question", "business_query": "Mario's", "service": "", "date_hint": "Sunday", "party_size": 0}`
 
 User input: `do you have gluten-free options?`
-→ `{"kind": "question", "business_query": "", "service": "", "date_hint": ""}`
+→ `{"kind": "question", "business_query": "", "service": "", "date_hint": "", "party_size": 0}`
 
 User input: `any good pizza places near Bandra?`
-→ `{"kind": "query", "business_query": "pizza near Bandra", "service": "", "date_hint": ""}`
+→ `{"kind": "query", "business_query": "pizza near Bandra", "service": "", "date_hint": "", "party_size": 0}`
 
 User input: `actually cancel that`
-→ `{"kind": "cancel", "business_query": "", "service": "", "date_hint": ""}`
+→ `{"kind": "cancel", "business_query": "", "service": "", "date_hint": "", "party_size": 0}`
 
 User input: `yes do it`
-→ `{"kind": "confirm", "business_query": "", "service": "", "date_hint": ""}`
+→ `{"kind": "confirm", "business_query": "", "service": "", "date_hint": "", "party_size": 0}`
 
 User input: `hi there`
-→ `{"kind": "smalltalk", "business_query": "", "service": "", "date_hint": ""}`
+→ `{"kind": "smalltalk", "business_query": "", "service": "", "date_hint": "", "party_size": 0}`

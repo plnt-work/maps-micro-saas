@@ -22,6 +22,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 
 import DisconnectSkeleton from "./DisconnectSkeleton";
+import DepositCard, { type DepositAction } from "./DepositCard";
 import type { Status, TimelineItem } from "./useWsChat";
 import type { Business } from "../places/types";
 import type { AgentDef } from "../agents/registry";
@@ -38,6 +39,7 @@ export type ChatAction =
   | { kind: "booking_confirmed"; business_name: string; slot: string; booking_id: string }
   | { kind: "booking_failed"; reason: string }
   | { kind: "search_results"; note?: string; place_ids: string[]; matches?: SearchMatch[] }
+  | DepositAction
   | null;
 
 interface Props {
@@ -47,6 +49,7 @@ interface Props {
   items: TimelineItem[];
   thinking: boolean;
   action: ChatAction;
+  tenantId: string;
   pendingBookingSlot?: string | null;
   onSendRaw: (text: string) => boolean;
   onPickSlot?: (slot: string) => void;
@@ -60,6 +63,7 @@ export default function ChatPanel({
   items,
   thinking,
   action,
+  tenantId,
   pendingBookingSlot,
   onSendRaw,
   onPickSlot,
@@ -285,6 +289,12 @@ export default function ChatPanel({
           <div className="mr-auto rounded-xl border border-rust/40 bg-rust/10 p-3 text-sm">
             <div className="text-xs uppercase tracking-wide text-rust font-medium">Didn't go through</div>
             <div className="text-ink-700">{action.reason}</div>
+          </div>
+        )}
+
+        {action?.kind === "collect_deposit" && (
+          <div className="mr-auto w-full max-w-[340px]">
+            <DepositCard action={action} tenantId={tenantId} onConfirmed={() => {}} />
           </div>
         )}
 

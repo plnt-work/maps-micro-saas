@@ -48,7 +48,7 @@ import { useWsChat, type TimelineItem } from "../features/chat/useWsChat";
 import { SAMPLE_BUSINESSES } from "../features/places/sample-businesses";
 import type { Business, Vertical } from "../features/places/types";
 import { metaFor } from "../features/places/verticals";
-import { businessFromStorefront } from "../features/places/storefront-adapter";
+import { businessFromStorefront, businessFromArea } from "../features/places/storefront-adapter";
 import {
   agentDisplayFor,
   agentsFor,
@@ -56,6 +56,7 @@ import {
   type AgentSlug,
 } from "../features/agents/registry";
 import { useStorefront } from "../lib/queries/storefront";
+import { useAreaBusinesses } from "../lib/queries/discovery";
 import { resolveTenant } from "../lib/tenant";
 
 export default function Atlas() {
@@ -151,22 +152,36 @@ export default function Atlas() {
   const [query, setQuery] = useState("");
   const [verticalFilter, setVerticalFilter] = useState<Vertical | null>(null);
 
+  // Discovery mode = no single-tenant storefront → the map shows every
+  // published business from /v1/places/area. `?demo=1` swaps in the local
+  // seed for pitch screenshots. Real area pins never mix with the seed.
+  const demoMode = useMemo(
+    () => new URLSearchParams(window.location.search).get("demo") === "1",
+    [],
+  );
+  const areaQ = useAreaBusinesses(!usingStorefront && !demoMode);
+  const areaBusinesses = useMemo<Business[]>(
+    () => (areaQ.data ?? []).map(businessFromArea),
+    [areaQ.data],
+  );
+
   // Map dataset. Real storefront → the tenant's single business (skip the
-  // pin when it has no coords). Fallback → the local seed, filtered by the
-  // MapSearch chips/query.
+  // pin when it has no coords). Discovery → real published pins (or the seed
+  // under ?demo=1), filtered by the MapSearch chips/query.
   const businesses = useMemo<Business[]>(() => {
     if (usingStorefront) {
       return storefrontBusiness && !storefrontBusiness.noLocation
         ? [storefrontBusiness]
         : [];
     }
+    const source = demoMode ? SAMPLE_BUSINESSES : areaBusinesses;
     const q = query.trim().toLowerCase();
-    return SAMPLE_BUSINESSES.filter((b) => {
+    return source.filter((b) => {
       if (verticalFilter && b.vertical !== verticalFilter) return false;
       if (q && !b.display_name.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [usingStorefront, storefrontBusiness, query, verticalFilter]);
+  }, [usingStorefront, storefrontBusiness, demoMode, areaBusinesses, query, verticalFilter]);
 
   // Effective selection: in storefront mode the rail always opens on the
   // tenant's real business (derived, no click needed — even when it's
@@ -374,6 +389,7 @@ export default function Atlas() {
                 items={items}
                 thinking={thinking}
                 action={action}
+                tenantId={tenantId}
                 pendingBookingSlot={pendingBookingSlot}
                 onSendRaw={onSendRaw}
                 onPickSlot={pickSlot}
@@ -522,6 +538,18 @@ function deriveAction(items: TimelineItem[]): ChatAction {
         note: a.note ? String(a.note) : undefined,
         place_ids,
         matches: matches.length > 0 ? matches : undefined,
+      };
+    }
+    if (kind === "collect_deposit") {
+      return {
+        kind,
+        booking_id: String(a.booking_id || ""),
+        business_name: String(a.business_name || ""),
+        slot: String(a.slot || ""),
+        client_secret: String(a.client_secret || ""),
+        publishable_key: String(a.publishable_key || ""),
+        amount_cents: Number(a.amount_cents || 0),
+        currency: String(a.currency || ""),
       };
     }
   }

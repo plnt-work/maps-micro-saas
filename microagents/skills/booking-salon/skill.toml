@@ -53,3 +53,8 @@ default = [{ name = "Haircut", duration_min = 45 }]
 type = "stylists"
 label = "Stylists and their hours"
 default = [{ name = "Stylist", hours = { mon = [["10:00", "18:00"]], tue = [["10:00", "18:00"]], wed = [["10:00", "18:00"]], thu = [["10:00", "18:00"]], fri = [["10:00", "18:00"]], sat = [["10:00", "18:00"]], sun = [] } }]
+
+[config_schema.deposit_cents]
+type = "number"
+label = "Deposit / no-show fee (in minor units, e.g. paise; 0 = no deposit)"
+default = 0

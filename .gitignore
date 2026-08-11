@@ -17,6 +17,9 @@ data/
 # OS
 .DS_Store
 
+# Agent scratch (worktrees, session state)
+.claude/
+
 # Secrets — never commit
 .env
 .env.*

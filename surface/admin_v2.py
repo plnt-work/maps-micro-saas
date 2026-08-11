@@ -56,6 +56,10 @@ def _ledger_to_booking(b) -> dict[str, Any]:
         "status": b.status,
         "idempotency_key": b.idempotency_key,
         "created_at": b.created_at,
+        # Fidelity — what the merchant needs to prep. None when not captured.
+        "party_size": b.party_size,
+        "customer_name": b.customer_name,
+        "vertical": b.vertical,
     }
 
 
@@ -69,6 +73,9 @@ def _order_to_booking(order) -> dict[str, Any]:
         "status": order.status,
         "idempotency_key": order.idempotency_key,
         "created_at": order.created_at,
+        "party_size": None,
+        "customer_name": None,
+        "vertical": None,
     }
 
 
@@ -372,18 +379,83 @@ class BusinessPatch(BaseModel):
     lat: float | None = None
     lng: float | None = None
     address: str | None = None
+    name: str | None = None
+    category: str | None = None
+    phone: str | None = None
+    website: str | None = None
+    summary: str | None = None
+    price_level: str | None = None
+    hours: dict[str, Any] | None = None
+
+
+# Merchant-editable profile fields (the Google-owned rating/photos are never
+# stored, so they're not patchable here).
+_BUSINESS_PATCH_FIELDS = (
+    "lat", "lng", "address", "name", "category",
+    "phone", "website", "summary", "price_level", "hours",
+)
+
+
+@router.get("/tenants/{tid}/business")
+def get_business(tid: str) -> dict[str, Any]:
+    """The tenant's merchant-editable business record (Settings → profile).
+    Returns the stored seed fields only — Google-owned rating/photos are never
+    stored and are fetched live by the public storefront, not here."""
+    from surface.admin import _load_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    return {
+        "name": biz.get("name") or meta.get("display_name") or tid,
+        "address": biz.get("address"),
+        "lat": biz.get("lat"),
+        "lng": biz.get("lng"),
+        "category": biz.get("category"),
+        "phone": biz.get("phone"),
+        "website": biz.get("website"),
+        "summary": biz.get("summary"),
+        "price_level": biz.get("price_level"),
+        "hours": biz.get("hours"),
+        # Go-live gate: a claimed business is a draft until the merchant
+        # publishes it. Only published tenants appear in public map discovery.
+        "published": bool(meta.get("published")),
+        "owner_email": meta.get("owner_email"),
+    }
+
+
+class PublishPatch(BaseModel):
+    published: bool
+
+
+@router.patch("/tenants/{tid}/publish")
+def set_published(tid: str, body: PublishPatch) -> dict[str, Any]:
+    """Publish (go live on the map) or unpublish a tenant. Publishing requires
+    a location and a name so the storefront isn't half-empty on the map."""
+    from surface.admin import _load_meta, _save_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    if body.published and (biz.get("lat") is None or biz.get("lng") is None):
+        raise HTTPException(400, "set a map location before publishing")
+    meta["published"] = bool(body.published)
+    _save_meta(tid, meta)
+    return {"published": meta["published"]}
 
 
 @router.patch("/tenants/{tid}/business")
 def patch_business(tid: str, body: BusinessPatch) -> dict[str, Any]:
-    """Edit the tenant's business location/address (Settings map pin)."""
+    """Edit the tenant's business profile (Settings → profile editor)."""
     from surface.admin import _load_meta, _save_meta
 
     meta = _load_meta(tid)
     if meta is None:
         raise HTTPException(404, f"tenant {tid!r} not found")
     business = dict(meta.get("business") or {})
-    for field in ("lat", "lng", "address"):
+    for field in _BUSINESS_PATCH_FIELDS:
         value = getattr(body, field)
         if value is not None:
             business[field] = value
@@ -474,6 +546,25 @@ def get_user(tid: str, uid: str) -> dict[str, Any]:
     bookings = _all_bookings(tid, user_id=uid)
     sessions = _aggregate_sessions(tid, user_filter=uid)
     return {"user_id": uid, "bookings": bookings, "sessions": sessions}
+
+
+@router.delete("/tenants/{tid}/users/{uid}", status_code=status.HTTP_200_OK)
+def delete_user_data(tid: str, uid: str) -> dict[str, Any]:
+    """GDPR erasure — purge one user's bookings + audit history from this
+    tenant. Idempotent. Returns how much was removed."""
+    from surface.admin import _load_meta
+    from workflows.bookings_store import bookings_for
+    from tenancy.audit import purge_user
+
+    if _load_meta(tid) is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    bookings_removed = bookings_for(tid).delete_by_user(uid)
+    events_removed = purge_user(tid, uid)
+    return {
+        "user_id": uid,
+        "bookings_removed": bookings_removed,
+        "audit_events_removed": events_removed,
+    }
 
 
 # ─────────────────────────────────────────────────────────── marketplace

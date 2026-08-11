@@ -216,6 +216,35 @@ def test_create_writes_owner_and_business(client, monkeypatch):
     assert meta["api_key_hash"] and "api_key" not in meta
 
 
+def test_create_seeds_rich_profile_from_place_details(client, monkeypatch):
+    """When Place Details is available, the claim seeds a rich business block
+    (phone/website/hours/category/summary); caller-supplied name/address win."""
+    import json
+    from surface import onboard
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+    monkeypatch.setattr(onboard, "_details_seed", lambda pid: {
+        "place_id": pid, "name": "Google Name", "address": "Google Addr",
+        "lat": 18.55, "lng": 73.78, "category": "Pizza restaurant",
+        "phone": "+91 20 5555", "website": "https://bakasur.example",
+        "price_level": "PRICE_LEVEL_MODERATE", "summary": "Wood-fired since '98.",
+        "hours": {"weekday_descriptions": ["Mon: 11–11"], "periods": [], "open_now": True},
+    })
+    r = _create_tenant(c)  # supplies its own name/address/lat/lng
+    assert r.status_code == 201
+    biz = json.loads((tmp_path / "tenants" / "bakasur" / "tenant.json").read_text())["business"]
+    # Caller-supplied values win over the Google seed.
+    assert biz["name"] == "Bakasur Pizza Kitchen"
+    assert biz["address"] == "Baner, Pune"
+    # Rich fields flow from the seed.
+    assert biz["phone"] == "+91 20 5555"
+    assert biz["website"] == "https://bakasur.example"
+    assert biz["category"] == "Pizza restaurant"
+    assert biz["summary"] == "Wood-fired since '98."
+    assert biz["hours"]["open_now"] is True
+
+
 def test_create_geocodes_when_coords_null(client, monkeypatch):
     import json
     from surface import onboard

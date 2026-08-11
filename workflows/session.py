@@ -52,6 +52,18 @@ _AGENT_LABELS = {
     "booking": "booking",
 }
 
+# Booking-agent slug → vertical, stamped on the booking record so the console
+# can group/prep by type. Empty when the slug is unknown/None.
+_AGENT_VERTICALS = {
+    "booking-restaurant": "restaurant",
+    "booking-salon": "salon",
+    "intake-clinic": "clinic",
+}
+
+
+def _agent_vertical(slug: str | None) -> str:
+    return _AGENT_VERTICALS.get(slug or "", "")
+
 
 def _booking_agent(installed: list[str], preferred: str | None = None) -> str | None:
     """The booking-capable agent to use. Honors the customer's `preferred`
@@ -276,7 +288,8 @@ class ConversationWorkflow:
         elif kind == "confirm":
             biz = (self._pending or {}).get("business_name", "your booking")
             self._push_reply("system", {"note": f"Confirming {biz}…"})
-            await self._handle_confirm_with_trace(trace, text)
+            if await self._handle_confirm_with_trace(trace, text):
+                return  # deposit turn finalized its own say+action; skip synth
         elif kind == "cancel":
             self._handle_cancel(trace)
         # else: smalltalk → trace is just classify_intent; synthesizer ad-libs
@@ -348,6 +361,11 @@ class ConversationWorkflow:
                 # tracks the ISO time so slot-pick matching still works.
                 "slots": [_slot_time(s) for s in slot_list],
                 "provider": provider_for_platform(str(best.get("platform") or "")),
+                # Fidelity carried to the booking so the merchant can prep.
+                "party_size": int(cls_out.get("party_size") or 0),
+                "vertical": _agent_vertical(_booking_agent(self._installed, self._selected_agent)),
+                # Deposit (paise/cents) configured on the booking agent; 0 = none.
+                "deposit_cents": int((s_out or {}).get("deposit_cents") or 0),
             }
 
     async def _discover_business(
@@ -418,11 +436,14 @@ class ConversationWorkflow:
         else:
             trace.append({"role": "system", "output": {"note": "no pending offer"}})
 
-    async def _handle_confirm_with_trace(self, trace: list[dict[str, Any]], text: str) -> None:
+    async def _handle_confirm_with_trace(self, trace: list[dict[str, Any]], text: str) -> bool:
+        """Run the booking saga for a confirm turn. Returns True when it
+        finalized its own user-facing say (deposit path) so the caller skips
+        the LLM synthesizer; False lets the synth speak (confirmed / failed)."""
         assert self._input is not None
         if not self._pending or not self._pending.get("slots"):
             trace.append({"role": "system", "output": {"note": "no pending offer"}})
-            return
+            return False
 
         # User may have clicked a specific slot button (frontend sends
         # "yes book 2026-06-22T19:30:00") — match it against pending. Falls
@@ -438,21 +459,53 @@ class ConversationWorkflow:
             provider=str(self._pending.get("provider") or "house_rules"),
             business_name=str(self._pending.get("business_name") or ""),
             user_contact=self._input.user_contact or self._input.user_id,
+            party_size=int(self._pending.get("party_size") or 0),
+            vertical=str(self._pending.get("vertical") or ""),
+            deposit_cents=int(self._pending.get("deposit_cents") or 0),
             force_fail_step=self._force_fail_step,
             force_backend=self._input.force_backend,
         )
         result = await run_booking_saga(saga_in)
-        saga_out = {
+        saga_out: dict[str, Any] = {
             "booking_id": result.booking_id,
             "status": result.status,
             "note": result.note,
             "business_name": self._pending.get("business_name", ""),
             "slot": chosen_slot,
         }
+        # A deposit-required booking surfaces the Stripe payload so the client
+        # can collect payment; the offer stays pending until the deposit settles.
+        if result.status == "requires_deposit" and result.deposit:
+            saga_out["deposit"] = result.deposit
         trace.append({"role": "booking_saga", "output": saga_out})
         self._push_reply("booking_saga", saga_out)
+
+        if result.status == "requires_deposit" and result.deposit:
+            # Emit the collect_deposit action deterministically — the Stripe
+            # client_secret never goes through the LLM synthesizer.
+            dep = result.deposit
+            amount = int(dep.get("amount_cents") or 0) / 100
+            currency = str(dep.get("currency") or "").upper()
+            name = str(self._pending.get("business_name") or "this business")
+            say = (
+                f"To hold your spot at {name}, a {amount:.0f} {currency} deposit "
+                "is required. Add your card below to confirm — it's refundable."
+            )
+            self._finalize_say(say, {
+                "kind": "collect_deposit",
+                "booking_id": result.booking_id,
+                "business_name": name,
+                "slot": chosen_slot,
+                "client_secret": dep.get("client_secret"),
+                "publishable_key": dep.get("publishable_key"),
+                "amount_cents": dep.get("amount_cents"),
+                "currency": dep.get("currency"),
+            })
+            return True
+
         if result.status == "confirmed":
             self._pending = None
+        return False
 
     async def _emit_synthesized_reply(
         self, text: str, trace: list[dict[str, Any]], today_iso: str,
@@ -591,7 +644,11 @@ class ConversationWorkflow:
         )
         if not isinstance(result, dict) or not result.get("configured"):
             return None
-        return {"slots": result.get("slots") or [], "source": "house_rules"}
+        return {
+            "slots": result.get("slots") or [],
+            "source": "house_rules",
+            "deposit_cents": int(result.get("deposit_cents") or 0),
+        }
 
     def _agent_missing(self, resolved: str | None) -> bool:
         """True when the turn needs a marketplace agent the tenant hasn't

@@ -31,10 +31,32 @@ _SCHEMA = """
         status            TEXT NOT NULL,    -- confirmed | cancelled
         created_at        REAL NOT NULL,
         cancelled_at      REAL,
-        cancel_reason     TEXT
+        cancel_reason     TEXT,
+        -- Fidelity: what the merchant needs to actually honour the booking.
+        party_size        INTEGER,
+        customer_name     TEXT,
+        notes             TEXT,
+        vertical          TEXT,
+        -- Deposit / no-show protection (Stripe).
+        deposit_cents     INTEGER,
+        currency          TEXT,
+        payment_intent_id TEXT,
+        payment_status    TEXT      -- none | requires_payment | paid | refunded | failed
     );
     CREATE INDEX IF NOT EXISTS idx_bookings_idem ON bookings(idempotency_key);
 """
+
+# Columns added after the original schema — ALTERed into pre-existing DBs.
+_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("party_size", "INTEGER"),
+    ("customer_name", "TEXT"),
+    ("notes", "TEXT"),
+    ("vertical", "TEXT"),
+    ("deposit_cents", "INTEGER"),
+    ("currency", "TEXT"),
+    ("payment_intent_id", "TEXT"),
+    ("payment_status", "TEXT"),
+)
 
 
 @dataclass(frozen=True)
@@ -48,6 +70,14 @@ class Booking:
     created_at: float
     cancelled_at: float | None
     cancel_reason: str | None
+    party_size: int | None = None
+    customer_name: str | None = None
+    notes: str | None = None
+    vertical: str | None = None
+    deposit_cents: int | None = None
+    currency: str | None = None
+    payment_intent_id: str | None = None
+    payment_status: str | None = None
 
 
 class BookingsStore:
@@ -59,6 +89,14 @@ class BookingsStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as cx:
             cx.executescript(_SCHEMA)
+            self._migrate(cx)
+
+    def _migrate(self, cx: sqlite3.Connection) -> None:
+        """Add fidelity columns to a DB created before they existed."""
+        have = {str(r["name"]) for r in cx.execute("PRAGMA table_info(bookings)").fetchall()}
+        for col, coltype in _MIGRATIONS:
+            if col not in have:
+                cx.execute(f"ALTER TABLE bookings ADD COLUMN {col} {coltype}")
 
     def _connect(self) -> sqlite3.Connection:
         cx = sqlite3.connect(str(self._path), check_same_thread=False, isolation_level=None)
@@ -77,9 +115,19 @@ class BookingsStore:
         business_id: str,
         slot: str,
         user_contact: str,
+        party_size: int | None = None,
+        customer_name: str | None = None,
+        notes: str | None = None,
+        vertical: str | None = None,
+        status: str = "confirmed",
+        deposit_cents: int | None = None,
+        currency: str | None = None,
+        payment_intent_id: str | None = None,
+        payment_status: str | None = None,
     ) -> tuple[str, bool]:
-        """Insert a confirmed booking, OR return the existing one if the
-        idempotency_key was already seen.
+        """Insert a booking, OR return the existing one if the idempotency_key
+        was already seen. `status` defaults to 'confirmed'; a deposit flow
+        inserts 'pending_payment' and settles it later via `set_payment`.
 
         Returns (booking_id, was_inserted).
         """
@@ -92,11 +140,59 @@ class BookingsStore:
                 return str(row["booking_id"]), False
             cx.execute(
                 "INSERT INTO bookings "
-                "(booking_id, idempotency_key, business_id, slot, user_contact, status, created_at) "
-                "VALUES (?, ?, ?, ?, ?, 'confirmed', ?)",
-                (booking_id, idempotency_key, business_id, slot, user_contact, time.time()),
+                "(booking_id, idempotency_key, business_id, slot, user_contact, status, "
+                " created_at, party_size, customer_name, notes, vertical, "
+                " deposit_cents, currency, payment_intent_id, payment_status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (booking_id, idempotency_key, business_id, slot, user_contact, status,
+                 time.time(), party_size, customer_name, notes, vertical,
+                 deposit_cents, currency, payment_intent_id, payment_status),
             )
             return booking_id, True
+
+    def attach_deposit(
+        self, booking_id: str, *, payment_intent_id: str, deposit_cents: int,
+        currency: str,
+    ) -> str:
+        """Record a created deposit PaymentIntent on a booking and mark it
+        awaiting payment. Returns 'updated' or 'not_found'."""
+        with self._lock, self._connect() as cx:
+            row = cx.execute(
+                "SELECT booking_id FROM bookings WHERE booking_id = ?", (booking_id,),
+            ).fetchone()
+            if not row:
+                return "not_found"
+            cx.execute(
+                "UPDATE bookings SET payment_intent_id = ?, deposit_cents = ?, "
+                "currency = ?, payment_status = 'requires_payment', "
+                "status = 'pending_payment' WHERE booking_id = ?",
+                (payment_intent_id, int(deposit_cents), currency, booking_id),
+            )
+            return "updated"
+
+    def set_payment(
+        self, booking_id: str, *, payment_status: str, status: str | None = None,
+    ) -> str:
+        """Update a booking's payment_status (and optionally its lifecycle
+        status, e.g. pending_payment → confirmed on deposit settle). Returns
+        'updated' or 'not_found'. Idempotent."""
+        with self._lock, self._connect() as cx:
+            row = cx.execute(
+                "SELECT booking_id FROM bookings WHERE booking_id = ?", (booking_id,),
+            ).fetchone()
+            if not row:
+                return "not_found"
+            if status is not None:
+                cx.execute(
+                    "UPDATE bookings SET payment_status = ?, status = ? WHERE booking_id = ?",
+                    (payment_status, status, booking_id),
+                )
+            else:
+                cx.execute(
+                    "UPDATE bookings SET payment_status = ? WHERE booking_id = ?",
+                    (payment_status, booking_id),
+                )
+            return "updated"
 
     # ------------------------------------------------------ cancel
 
@@ -169,6 +265,15 @@ class BookingsStore:
             rows = cx.execute(sql, tuple(params)).fetchall()
         return [_row_to_booking(r) for r in rows], total
 
+    def delete_by_user(self, user_id: str) -> int:
+        """Hard-delete a user's bookings (GDPR erasure). `user_id` matches the
+        `user_contact` column. Returns the number of rows deleted."""
+        if not user_id:
+            return 0
+        with self._lock, self._connect() as cx:
+            cur = cx.execute("DELETE FROM bookings WHERE user_contact = ?", (user_id,))
+            return int(cur.rowcount or 0)
+
     def count_by_status(self) -> dict[str, int]:
         with self._lock, self._connect() as cx:
             rows = cx.execute(
@@ -178,6 +283,7 @@ class BookingsStore:
 
 
 def _row_to_booking(r: sqlite3.Row) -> Booking:
+    keys = r.keys()
     return Booking(
         booking_id=str(r["booking_id"]),
         idempotency_key=str(r["idempotency_key"]),
@@ -188,6 +294,14 @@ def _row_to_booking(r: sqlite3.Row) -> Booking:
         created_at=float(r["created_at"]),
         cancelled_at=float(r["cancelled_at"]) if r["cancelled_at"] is not None else None,
         cancel_reason=str(r["cancel_reason"]) if r["cancel_reason"] is not None else None,
+        party_size=(int(r["party_size"]) if "party_size" in keys and r["party_size"] is not None else None),
+        customer_name=(str(r["customer_name"]) if "customer_name" in keys and r["customer_name"] is not None else None),
+        notes=(str(r["notes"]) if "notes" in keys and r["notes"] is not None else None),
+        vertical=(str(r["vertical"]) if "vertical" in keys and r["vertical"] is not None else None),
+        deposit_cents=(int(r["deposit_cents"]) if "deposit_cents" in keys and r["deposit_cents"] is not None else None),
+        currency=(str(r["currency"]) if "currency" in keys and r["currency"] is not None else None),
+        payment_intent_id=(str(r["payment_intent_id"]) if "payment_intent_id" in keys and r["payment_intent_id"] is not None else None),
+        payment_status=(str(r["payment_status"]) if "payment_status" in keys and r["payment_status"] is not None else None),
     )
 
 

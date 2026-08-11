@@ -220,6 +220,15 @@ def _places_key() -> str:
     return os.environ.get("PLNT_CLOUD_PLACES_KEY") or os.environ.get("PLNT_CLOUD_API_KEY", "")
 
 
+def _details_seed(place_id: str) -> dict[str, Any] | None:
+    """Rich merchant-editable seed from Place Details, or None if unavailable.
+    Module-level so tests can monkeypatch."""
+    from services import places
+
+    d = places.details(place_id)
+    return d.seed() if d is not None else None
+
+
 def _geocode(address: str) -> tuple[float, float] | None:
     """Address → (lat, lng) via Google Geocoding API. Module-level so tests
     can monkeypatch. Returns None on any failure (no key, 403, empty)."""
@@ -265,8 +274,23 @@ def create_tenant(
     if (cloud_home() / "tenants" / slug).exists():
         raise HTTPException(409, f"tenant {slug!r} already exists")
 
-    lat, lng = body.lat, body.lng
-    if lat is None or lng is None:
+    # Seed a rich, merchant-editable profile from Google Place Details.
+    # Google-owned rating/photos are NOT persisted here (ToS) — the storefront
+    # fetches those live. `details()` no-ops for manual/disabled/errored claims,
+    # so the block always at least carries the fields the caller supplied.
+    business: dict[str, Any] = {
+        "place_id": body.place_id,
+        "name": body.name,
+        "address": body.address,
+        "lat": body.lat,
+        "lng": body.lng,
+    }
+    seeded = _details_seed(body.place_id)
+    if seeded is not None:
+        # Google seed under caller-supplied values (caller's name/address win).
+        business = {**seeded, **{k: v for k, v in business.items() if v not in (None, "")}}
+
+    if business.get("lat") is None or business.get("lng") is None:
         # Geocode-graceful-null: geocode failures (no key, 403, quota) leave
         # coords null — the frontend has a manual pin to fall back on.
         try:
@@ -274,17 +298,11 @@ def create_tenant(
         except httpx.HTTPError:
             geocoded = None
         if geocoded is not None:
-            lat, lng = geocoded
+            business["lat"], business["lng"] = geocoded
 
     _, api_key = provision_tenant_record(slug, display_name=body.name, extra={
         "owner_email": email,
-        "business": {
-            "place_id": body.place_id,
-            "name": body.name,
-            "address": body.address,
-            "lat": lat,
-            "lng": lng,
-        },
+        "business": business,
     })
     return {"tenant_id": slug, "api_key": api_key}
 

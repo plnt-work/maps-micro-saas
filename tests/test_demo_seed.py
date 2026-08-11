@@ -1,0 +1,49 @@
+"""The demo seed produces two published, agent-installed tenants that show up
+on the discovery map — the runnable-demo guarantee."""
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture()
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("PLNT_CLOUD_HOME", str(tmp_path))
+    monkeypatch.setenv("PLNT_CLOUD_MEMORY_BACKEND", "stub")
+    from tenancy import factory as tf
+    from microagents import loader
+    for m in (tf, loader):
+        m.clear_cache()
+    yield tmp_path
+    for m in (tf, loader):
+        m.clear_cache()
+
+
+def test_seed_publishes_both_verticals_with_agents(home):
+    from scripts.demo_seed import DEMOS, seed_one
+    from surface.discovery import router as disc_router
+    from surface.storefront import router as store_router
+    from microagents.loader import installed_enabled_slugs
+
+    for d in DEMOS:
+        seed_one(d)
+
+    app = FastAPI()
+    app.include_router(disc_router)
+    app.include_router(store_router)
+    c = TestClient(app)
+
+    pins = {b["tenant_id"]: b for b in c.get("/v1/places/area").json()["businesses"]}
+    assert set(pins) == {"demo-bistro", "demo-salon"}
+    assert pins["demo-bistro"]["category"] == "restaurant"
+    assert pins["demo-salon"]["category"] == "salon"
+
+    # Each has its booking agent installed + enabled (drives real availability).
+    assert "booking-restaurant" in installed_enabled_slugs("demo-bistro")
+    assert "booking-salon" in installed_enabled_slugs("demo-salon")
+
+    # Storefront serves the seeded profile (phone/summary present).
+    sf = c.get("/v1/tenants/demo-bistro/storefront").json()["business"]
+    assert sf["phone"] == "+91 22 2202 0000"
+    assert "small-plates" in sf["summary"]

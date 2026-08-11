@@ -1,11 +1,10 @@
 /**
  * Admin v2 query hooks — @tanstack/react-query around lib/api/admin-v2.ts.
  *
- * Source toggle: until the MA stream's task #8 ships its endpoints, hooks
- * point at the mocks in lib/api/admin-mocks.ts. Each hook has a single
- * `LIVE_MODE` constant at the top; flipping that (or setting
- * VITE_ADMIN_LIVE=1 at build) hits the real endpoints. No component-layer
- * edits needed.
+ * The backend admin-v2 endpoints are all live; these hooks hit them directly.
+ * There is intentionally NO mock transport — a fresh tenant degrades to a
+ * designed empty state, never seeded demo data. (The old in-memory mock layer
+ * was removed once the endpoints shipped.)
  *
  * Cache keys are tuples [resource, tenantId, ...filters] so a tenant
  * switch invalidates cleanly and filter changes only refetch their
@@ -19,55 +18,27 @@ import {
 } from "@tanstack/react-query";
 
 import * as live from "../api/admin-v2";
-import * as mock from "../api/admin-mocks";
 import type { OverviewResponse } from "../api/admin-v2";
 
-// Live by default now that the MA-P6 admin v2 endpoints are shipped.
-// Set VITE_ADMIN_LIVE=0 to fall back to the in-memory mocks (useful for
-// storybook / offline UI work).
-const LIVE_MODE =
-  (import.meta.env.VITE_ADMIN_LIVE as string | undefined) !== "0";
-
-/** Pick the right transport. Centralized so every hook benefits from
- *  one swap when the backend ships. */
-const src = LIVE_MODE
-  ? {
-      bookings: live.listBookings,
-      sessions: live.listSessions,
-      transcript: live.getTranscript,
-      users: live.listUsers,
-      user: live.getUser,
-      marketplace: live.listMarketplace,
-      installed: live.listInstalledAgents,
-      install: live.installAgent,
-      patch: live.patchAgent,
-      uninstall: live.uninstallAgent,
-      business: live.getBusiness,
-      patchBusiness: live.patchBusiness,
-      notifications: live.listNotifications,
-      markRead: live.markNotificationsRead,
-      // Real Merchant Home payload — GET /overview. NEVER the mock in
-      // live mode; a fresh tenant degrades to a designed empty state, not
-      // seeded demo businesses.
-      overview: live.getOverview,
-    }
-  : {
-      bookings: mock.mockListBookings,
-      sessions: mock.mockListSessions,
-      transcript: mock.mockGetTranscript,
-      users: mock.mockListUsers,
-      user: mock.mockGetUser,
-      marketplace: mock.mockListMarketplace,
-      installed: mock.mockListInstalledAgents,
-      install: mock.mockInstallAgent,
-      patch: mock.mockPatchAgent,
-      uninstall: mock.mockUninstallAgent,
-      business: mock.mockGetBusiness,
-      patchBusiness: mock.mockPatchBusiness,
-      notifications: mock.mockListNotifications,
-      markRead: mock.mockMarkNotificationsRead,
-      overview: mock.mockOverview,
-    };
+/** Live transport for every admin resource. Centralized so the hooks below
+ *  never reference individual client functions directly. */
+const src = {
+  bookings: live.listBookings,
+  sessions: live.listSessions,
+  transcript: live.getTranscript,
+  users: live.listUsers,
+  user: live.getUser,
+  marketplace: live.listMarketplace,
+  installed: live.listInstalledAgents,
+  install: live.installAgent,
+  patch: live.patchAgent,
+  uninstall: live.uninstallAgent,
+  business: live.getBusiness,
+  patchBusiness: live.patchBusiness,
+  notifications: live.listNotifications,
+  markRead: live.markNotificationsRead,
+  overview: live.getOverview,
+};
 
 const STALE = {
   fast: 5_000,    // tables that should feel live
@@ -264,10 +235,29 @@ export function useBusiness(tenantId: string | null) {
 export function usePatchBusiness(tenantId: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { lat?: number; lng?: number; address?: string }) =>
-      src.patchBusiness(tenantId!, body),
+    mutationFn: (body: live.BusinessPatch) => src.patchBusiness(tenantId!, body),
     onSuccess: (updated) => {
       qc.setQueryData(["business", tenantId], updated);
+    },
+  });
+}
+
+export function useSetPublished(tenantId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (published: boolean) => live.setPublished(tenantId!, published),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["business", tenantId] });
+    },
+  });
+}
+
+export function useDeleteUserData(tenantId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => live.deleteUserData(tenantId!, userId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users", tenantId] });
     },
   });
 }
