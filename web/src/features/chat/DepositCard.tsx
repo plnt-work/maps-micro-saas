@@ -18,6 +18,8 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 
+import { Lock } from "lucide-react";
+
 import { Button } from "@/components/ui/Button";
 import { settleDeposit } from "@/lib/api/payments";
 
@@ -50,6 +52,15 @@ function formatAmount(cents: number, currency: string): string {
   }
 }
 
+function formatSlot(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    weekday: "short", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+
 export default function DepositCard({
   action,
   tenantId,
@@ -72,19 +83,35 @@ export default function DepositCard({
     );
   }
 
+  const amount = formatAmount(action.amount_cents, action.currency);
   return (
     <div className="rounded-lg border border-paper-500/60 p-3">
-      <div className="text-[12.5px] font-medium text-ink-700 mb-2">
-        {formatAmount(action.amount_cents, action.currency)} refundable deposit ·{" "}
+      <div className="mb-1 text-[13px] font-semibold text-ink-700">
+        Hold your table with a {amount} deposit
+      </div>
+      <div className="mb-2.5 text-[12px] text-ink-200">
         {action.business_name}
+        {action.slot ? ` · ${formatSlot(action.slot)}` : ""}
+      </div>
+      {/* Explain WHY money is taken + that it comes back — this is the exact
+          moment a stranger decides whether to enter a card. */}
+      <div className="mb-2.5 rounded-md bg-paper-200/70 px-2.5 py-2 text-[11.5px] text-ink-200 leading-snug">
+        Held only to protect the table against no-shows —{" "}
+        <span className="font-medium text-ink-700">fully refunded</span> when you show up
+        (or cancel ahead of time).
       </div>
       <Elements stripe={stripePromise} options={{ clientSecret: action.client_secret }}>
         <DepositForm
           bookingId={action.booking_id}
           tenantId={tenantId}
+          amount={amount}
           onConfirmed={onConfirmed}
         />
       </Elements>
+      <div className="mt-2 flex items-center gap-1 text-[10.5px] text-ink-100">
+        <Lock className="size-3" aria-hidden />
+        Secured by Stripe — your card details never touch this business.
+      </div>
     </div>
   );
 }
@@ -92,10 +119,12 @@ export default function DepositCard({
 function DepositForm({
   bookingId,
   tenantId,
+  amount,
   onConfirmed,
 }: {
   bookingId: string;
   tenantId: string;
+  amount: string;
   onConfirmed: (bookingId: string) => void;
 }) {
   const stripe = useStripe();
@@ -145,7 +174,7 @@ function DepositForm({
       <PaymentElement />
       {error && <div className="text-[12px] text-rust">{error}</div>}
       <Button size="sm" onClick={pay} disabled={!stripe || busy}>
-        {busy ? "Processing…" : "Pay deposit & confirm"}
+        {busy ? "Processing…" : `Pay ${amount} & confirm`}
       </Button>
     </div>
   );

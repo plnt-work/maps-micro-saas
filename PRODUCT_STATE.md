@@ -2,6 +2,15 @@
 
 _Honest map of what's real, what's still prototype, and the model that raises. Written 2026-08-12 after a code audit + competitor research. Supersedes ad-hoc status notes; pair with the roadmap at `~/.claude/plans/unified-snacking-lerdorf.md`._
 
+## Surface decision (2026-08-12)
+
+**Web (Atlas) is the primary customer surface + demo. The native Expo app
+(`mobile/`) is PARKED** (frozen, not deleted) — it diverged from web on the two
+claims that define the product (it took no Stripe deposit and read a hardcoded
+fake seed for discovery). All customer-surface work lands on `web/`; a responsive
+Atlas (map + bottom-sheet rail) replaces the native mobile story. See
+`UI_PRODUCT_PLAN.md` for the full rationale and ranked backlog.
+
 ## The one-line thesis (validated by a funded comp)
 
 **A marketplace of _pretrained_ vertical agents that already know the job — the merchant claims a _verified_ business and sets _policy_, not training.**

@@ -51,11 +51,17 @@ def _live_details(place_id: str):
 
 
 def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
+    from surface.onboard import is_verified
+
     biz = meta.get("business")
     if not isinstance(biz, dict):
         return None
 
     profile: dict[str, Any] = {f: biz.get(f) for f in _SEED_FIELDS}
+    # Ownership-proof signal for the customer surface — the trust cue that
+    # tells a stranger this business is who it says it is (the moat, made
+    # legible exactly where the customer decides whether to book/pay).
+    profile["verified"] = is_verified(meta)
 
     # Layer live Google-owned fields (never persisted) over the seed.
     details = _live_details(str(biz.get("place_id") or ""))

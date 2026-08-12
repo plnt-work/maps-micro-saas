@@ -41,6 +41,8 @@ export interface StorefrontBusiness {
   rating?: number | null;
   user_rating_count?: number | null;
   photos?: { url: string; attribution?: string }[];
+  /** Ownership-proof gate — true when the merchant passed OTP verification. */
+  verified?: boolean;
 }
 
 /** An installed + enabled agent for this tenant. `slug` is the routing key

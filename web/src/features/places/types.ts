@@ -21,6 +21,9 @@ export interface Business {
    *  business (map pin + header render it as primary); `seed` = the local
    *  SAMPLE_BUSINESSES fallback shown when the storefront is unavailable. */
   source?: "seed" | "storefront";
+  /** Ownership-verified (merchant passed OTP). Drives the customer-facing
+   *  "Verified" trust badge in BusinessHeader. */
+  verified?: boolean;
   /** True when the storefront business has no usable lat/lng — the rail
    *  shows a "no location yet" note and the map skips the pin. */
   noLocation?: boolean;

@@ -77,6 +77,7 @@ export function businessFromStorefront(
     gallery: gallery.length ? gallery : undefined,
     hoursLines: b.hours?.weekday_descriptions?.length ? b.hours.weekday_descriptions : undefined,
     openNow: typeof b.hours?.open_now === "boolean" ? b.hours.open_now : undefined,
+    verified: b.verified === true,
   };
 }
 

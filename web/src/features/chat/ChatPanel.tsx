@@ -18,6 +18,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { CalendarPlus, MapPin } from "lucide-react";
+
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 
@@ -64,6 +66,32 @@ interface Props {
   onSendRaw: (text: string) => boolean;
   onPickSlot?: (slot: string) => void;
   onPickSearchResult?: (placeId: string) => void;
+}
+
+/** ISO slot → "Thu, Aug 13, 8:30 PM". */
+function slotLabel(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    weekday: "short", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+
+/** A Google Calendar "add event" URL for a confirmed booking (default 90-min). */
+function calendarUrl(title: string, iso: string, address: string, durMin = 90): string {
+  const start = new Date(iso);
+  if (Number.isNaN(start.getTime())) return "";
+  const end = new Date(start.getTime() + durMin * 60_000);
+  const z = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const p = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title,
+    dates: `${z(start)}/${z(end)}`,
+    details: "Booked via plnt",
+    location: address || "",
+  });
+  return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }
 
 export default function ChatPanel({
@@ -298,10 +326,33 @@ export default function ChatPanel({
         )}
 
         {action?.kind === "booking_confirmed" && (
-          <div className="mr-auto rounded-xl border border-sage/40 bg-sage/10 p-3 text-sm">
+          <div className="mr-auto w-full max-w-[340px] rounded-xl border border-sage/40 bg-sage/10 p-3 text-sm">
             <div className="text-xs uppercase tracking-wide text-sage font-medium">Confirmed</div>
             <div className="text-ink-700 font-medium">{action.business_name}</div>
-            <div className="text-xs text-ink-100">{action.slot} · id {action.booking_id}</div>
+            <div className="text-[13px] text-ink-200">{slotLabel(action.slot)}</div>
+            <div className="mt-0.5 text-[11px] text-ink-100">Ref {action.booking_id}</div>
+            <div className="mt-2.5 flex gap-2">
+              {calendarUrl(action.business_name, action.slot, business.address) && (
+                <a
+                  href={calendarUrl(action.business_name, action.slot, business.address)}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1 rounded-md border border-paper-600 bg-white px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-paper-100 transition-colors"
+                >
+                  <CalendarPlus className="size-3.5" /> Add to calendar
+                </a>
+              )}
+              {!business.noLocation && (
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${business.lat},${business.lng}`)}&destination_place_id=${encodeURIComponent(business.place_id)}`}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="inline-flex items-center gap-1 rounded-md border border-paper-600 bg-white px-2.5 py-1 text-[12px] font-medium text-ink-700 hover:bg-paper-100 transition-colors"
+                >
+                  <MapPin className="size-3.5" /> Directions
+                </a>
+              )}
+            </div>
           </div>
         )}
 

@@ -8,7 +8,7 @@
  * attribution; otherwise it falls back to `photo_uri`, then to a soft
  * vertical-tinted gradient mark.
  */
-import { Phone, Globe, MapPin, Clock } from "lucide-react";
+import { Phone, Globe, MapPin, Clock, BadgeCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/Button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
@@ -84,9 +84,25 @@ export default function BusinessHeader({ business }: Props) {
         </div>
       )}
 
-      <h2 className="text-lg font-semibold text-ink-700 leading-tight">
-        {business.display_name}
-      </h2>
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-lg font-semibold text-ink-700 leading-tight">
+          {business.display_name}
+        </h2>
+        {business.verified && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-iri-blue/10 px-1.5 py-0.5 text-[10.5px] font-medium text-iri-blue shrink-0"
+                aria-label="Ownership verified"
+              >
+                <BadgeCheck className="size-3" />
+                Verified
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>Business ownership verified by plnt</TooltipContent>
+          </Tooltip>
+        )}
+      </div>
 
       <div className="mt-1 flex items-center gap-2 flex-wrap text-[12.5px] text-ink-200">
         {hasRating && (
