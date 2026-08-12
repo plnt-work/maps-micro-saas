@@ -51,8 +51,10 @@ export default function MapSurface(props: Props) {
   return (
     <APIProvider apiKey={MAPS_KEY} libraries={["marker"]}>
       <Map
-        defaultCenter={COLABA_CENTER}
-        defaultZoom={15}
+        // Open where the customer is, not a hard-coded city — MapBody then fits
+        // to the visible pins. Falls back to Colaba when geolocation is denied.
+        defaultCenter={props.userLoc ?? COLABA_CENTER}
+        defaultZoom={props.userLoc ? 13 : 15}
         mapId={MAP_ID}
         gestureHandling="greedy"
         clickableIcons={false}

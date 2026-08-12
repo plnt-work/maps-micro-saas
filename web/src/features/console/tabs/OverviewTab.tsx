@@ -16,7 +16,7 @@
 import { ArrowRight, Bot, CalendarClock, CircleAlert, CircleCheck, MessageSquareText, CalendarCheck, Users, ShieldCheck } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
-import { useOverview } from "@/lib/queries/admin";
+import { useOverview, useBusiness } from "@/lib/queries/admin";
 import { BookingStatusBadge } from "../badges";
 import PageHeader from "../PageHeader";
 import { fadeRise, fadeOnly, transitionFor } from "@/components/ui/motion";
@@ -57,6 +57,7 @@ function timeOfSeconds(ts: number): string {
 
 export default function OverviewTab({ tenantId, onNavigate }: Props) {
   const { data, isLoading, isError } = useOverview(tenantId);
+  const bizQ = useBusiness(tenantId);
   const reduced = useReducedMotion();
 
   return (
@@ -73,6 +74,11 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
         transition={transitionFor(reduced)}
         className="space-y-10"
       >
+        {/* Go-live gate — the #1 reason a merchant's business isn't findable.
+            Surfaced up top so it's never a silent mystery (the "why isn't my
+            business on the map" trap). */}
+        <GoLiveBanner biz={bizQ.data} onNavigate={onNavigate} />
+
         {/* Material stat row — the 7-day pulse of the storefront. */}
         <StatRow data={data} loading={isLoading} />
 
@@ -88,6 +94,50 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
 
         <AttentionSection data={data} loading={isLoading} />
       </motion.div>
+    </div>
+  );
+}
+
+/* ─── go-live banner ─────────────────────────────────────────────── */
+
+function GoLiveBanner({
+  biz,
+  onNavigate,
+}: {
+  biz?: import("@/lib/api/admin-v2").Business;
+  onNavigate: (t: ConsoleTab) => void;
+}) {
+  if (!biz) return null;
+  const verified = biz.verification === "verified";
+  const published = biz.published ?? false;
+  if (verified && published) return null; // live on the map — nothing to nag
+
+  const { title, body, cta } = !verified
+    ? {
+        title: "Your business isn't on the map yet",
+        body: "Verify ownership of your business contact to go live. Customers can't find or book you until then.",
+        cta: "Verify ownership",
+      }
+    : {
+        title: "You're verified — publish to go live",
+        body: "You're a draft. Publish to appear on the customer map and start taking bookings.",
+        cta: "Publish",
+      };
+
+  return (
+    <div className="-mt-4 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3">
+      <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="text-[13.5px] font-medium text-[color:var(--color-g-ink)]">{title}</div>
+        <div className="mt-0.5 text-[12.5px] text-[color:var(--color-g-ink-2)]">{body}</div>
+      </div>
+      <button
+        type="button"
+        onClick={() => onNavigate("settings")}
+        className="shrink-0 rounded-md bg-amber-600 px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-amber-700 transition-colors"
+      >
+        {cta}
+      </button>
     </div>
   );
 }
