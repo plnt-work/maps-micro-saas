@@ -405,6 +405,8 @@ def get_business(tid: str) -> dict[str, Any]:
     stored and are fetched live by the public storefront, not here."""
     from surface.admin import _load_meta
 
+    from surface.onboard import verification_status
+
     meta = _load_meta(tid)
     if meta is None:
         raise HTTPException(404, f"tenant {tid!r} not found")
@@ -424,6 +426,8 @@ def get_business(tid: str) -> dict[str, Any]:
         # publishes it. Only published tenants appear in public map discovery.
         "published": bool(meta.get("published")),
         "owner_email": meta.get("owner_email"),
+        # Ownership proof gate — publishing is blocked until this is "verified".
+        "verification": verification_status(meta),
     }
 
 
@@ -480,6 +484,10 @@ def set_published(tid: str, body: PublishPatch) -> dict[str, Any]:
     biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
     if body.published and (biz.get("lat") is None or biz.get("lng") is None):
         raise HTTPException(400, "set a map location before publishing")
+    if body.published:
+        from surface.onboard import is_verified
+        if not is_verified(meta):
+            raise HTTPException(409, "verify business ownership before publishing")
     meta["published"] = bool(body.published)
     _save_meta(tid, meta)
     return {"published": meta["published"]}

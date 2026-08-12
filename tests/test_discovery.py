@@ -20,7 +20,8 @@ def client(tmp_path, monkeypatch):
     tf.clear_cache()
 
 
-def _tenant(tid: str, *, published: bool, lat=None, lng=None, category="restaurant"):
+def _tenant(tid: str, *, published: bool, lat=None, lng=None, category="restaurant",
+            verified: bool = True):
     from surface.admin import provision_tenant_record, _load_meta, _save_meta
     provision_tenant_record(tid, display_name=tid, extra={
         "business": {"name": tid, "lat": lat, "lng": lng, "category": category,
@@ -28,6 +29,8 @@ def _tenant(tid: str, *, published: bool, lat=None, lng=None, category="restaura
     })
     meta = _load_meta(tid)
     meta["published"] = published
+    if verified:
+        meta["verification"] = {"status": "verified", "method": "email"}
     _save_meta(tid, meta)
 
 
@@ -35,6 +38,7 @@ def test_area_returns_only_published_located(client):
     _tenant("live", published=True, lat=18.9, lng=72.8)
     _tenant("draft", published=False, lat=18.9, lng=72.8)     # unpublished → hidden
     _tenant("noloc", published=True, lat=None, lng=None)       # no coords → hidden
+    _tenant("unverified", published=True, lat=18.9, lng=72.8, verified=False)  # not verified → hidden
 
     names = {b["tenant_id"] for b in client.get("/v1/places/area").json()["businesses"]}
     assert names == {"live"}

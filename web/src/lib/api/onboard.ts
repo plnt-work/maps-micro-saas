@@ -78,6 +78,41 @@ export function getMe(): Promise<Me> {
   return request<Me>("/me");
 }
 
+/* ─── ownership verification ─────────────────────────────────────── */
+
+export interface VerifyStartResponse {
+  status: "pending" | "verified";
+  contact: string;
+  sent: boolean;
+  /** Present only when the server runs with PLNT_CLOUD_DEV_OTP=1 (local/demo). */
+  dev_code?: string;
+}
+
+export interface VerifyConfirmResponse {
+  status: "verified";
+}
+
+/** Email a one-time ownership code to `contactEmail`. Owner-gated (cookie). */
+export function verifyStart(
+  tenantId: string,
+  contactEmail: string,
+): Promise<VerifyStartResponse> {
+  return post<VerifyStartResponse>(
+    `/tenants/${encodeURIComponent(tenantId)}/verify/start`,
+    { contact_email: contactEmail },
+  );
+}
+
+export function verifyConfirm(
+  tenantId: string,
+  code: string,
+): Promise<VerifyConfirmResponse> {
+  return post<VerifyConfirmResponse>(
+    `/tenants/${encodeURIComponent(tenantId)}/verify/confirm`,
+    { code },
+  );
+}
+
 /* ─── business search ───────────────────────────────────────────── */
 
 export interface Candidate {

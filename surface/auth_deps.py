@@ -44,6 +44,12 @@ def _sign(payload: str) -> str:
     return hmac.new(_session_secret(), payload.encode(), hashlib.sha256).hexdigest()
 
 
+def sign_code(value: str) -> str:
+    """Public HMAC over `value` (e.g. an OTP) so verification codes are stored
+    hashed, never in the clear. Same secret as the session cookie."""
+    return _sign(value)
+
+
 def make_session_cookie(email: str, *, ttl: int = SESSION_TTL) -> str:
     payload = f"{email}|{int(time.time()) + ttl}"
     return f"{payload}|{_sign(payload)}"

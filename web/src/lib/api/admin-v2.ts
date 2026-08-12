@@ -434,8 +434,10 @@ export interface Business {
   /** Go-live gate — false until the merchant publishes; only published
    *  tenants appear in public map discovery. */
   published?: boolean;
-  /** Google-verified owner email captured at claim (OAuth). */
+  /** The Google account that claimed the tenant (identity, NOT ownership proof). */
   owner_email?: string | null;
+  /** Ownership-proof gate — publishing is blocked until this is "verified". */
+  verification?: "verified" | "pending" | "unverified";
 }
 
 /** Merchant-editable business fields. lat/lng/address drive the map pin;

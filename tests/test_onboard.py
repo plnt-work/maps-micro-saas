@@ -460,3 +460,71 @@ def test_me_lists_owned_tenants(client, monkeypatch):
         {"tenant_id": "bakasur", "business_name": "Bakasur Pizza Kitchen"},
         {"tenant_id": "bakasur-two", "business_name": "Bakasur Two"},
     ]}
+
+
+# ─────────────────────────────────────────────── ownership verification
+
+
+def _start_verify(c, tid="bakasur", contact="owner@bakasur.com"):
+    return c.post(f"/v1/onboard/tenants/{tid}/verify/start",
+                  json={"contact_email": contact})
+
+
+def test_verify_otp_happy_path(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("PLNT_CLOUD_DEV_OTP", "1")  # no Resend key in tests → echo code
+    _login(c, monkeypatch)
+    _create_tenant(c)
+
+    r = _start_verify(c)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "pending" and body["contact"] == "owner@bakasur.com"
+    code = body["dev_code"]  # exposed only because PLNT_CLOUD_DEV_OTP=1
+
+    r = c.post("/v1/onboard/tenants/bakasur/verify/confirm", json={"code": code})
+    assert r.status_code == 200 and r.json()["status"] == "verified"
+
+    # Re-starting is a no-op once verified.
+    r = _start_verify(c)
+    assert r.json()["status"] == "verified" and r.json()["sent"] is False
+
+
+def test_verify_wrong_code_rejected(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("PLNT_CLOUD_DEV_OTP", "1")
+    _login(c, monkeypatch)
+    _create_tenant(c)
+    code = _start_verify(c).json()["dev_code"]
+    wrong = "000000" if code != "000000" else "111111"
+    r = c.post("/v1/onboard/tenants/bakasur/verify/confirm", json={"code": wrong})
+    assert r.status_code == 400
+    # The real code still works after a wrong attempt.
+    r = c.post("/v1/onboard/tenants/bakasur/verify/confirm", json={"code": code})
+    assert r.status_code == 200 and r.json()["status"] == "verified"
+
+
+def test_verify_confirm_without_start_409(client, monkeypatch):
+    c, _ = client
+    _login(c, monkeypatch)
+    _create_tenant(c)
+    r = c.post("/v1/onboard/tenants/bakasur/verify/confirm", json={"code": "123456"})
+    assert r.status_code == 409
+
+
+def test_verify_rejects_bad_email(client, monkeypatch):
+    c, _ = client
+    _login(c, monkeypatch)
+    _create_tenant(c)
+    r = _start_verify(c, contact="not-an-email")
+    assert r.status_code == 422
+
+
+def test_verify_requires_ownership(client, monkeypatch):
+    c, _ = client
+    _login(c, monkeypatch)
+    _create_tenant(c)
+    # Sign in as a different Google account, then try to verify someone else's tenant.
+    _login(c, monkeypatch, email="intruder@evil.com")
+    r = _start_verify(c)
+    assert r.status_code == 403

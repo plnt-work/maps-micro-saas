@@ -9,9 +9,11 @@
  * shape so MA-stream can fill them in without UI churn.
  */
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { verifyStart, verifyConfirm, OnboardApiError } from "@/lib/api/onboard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -49,6 +51,8 @@ export default function SettingsTab({ tenantId, tenant, onDelete }: Props) {
         <Row label="Home" value={<span className="font-mono text-[12px] break-all">{tenant?.home ?? "—"}</span>} />
         <Row label="Created" value={tenant ? absoluteFromSeconds(tenant.created_at) : "—"} />
       </Card>
+
+      <VerifyCard tenantId={tenantId} />
 
       <PublishCard tenantId={tenantId} />
 
@@ -121,6 +125,7 @@ function PublishCard({ tenantId }: { tenantId: string }) {
   const publish = useSetPublished(tenantId);
   const published = bizQ.data?.published ?? false;
   const hasLocation = bizQ.data?.lat != null && bizQ.data?.lng != null;
+  const verified = bizQ.data?.verification === "verified";
 
   return (
     <Card
@@ -138,11 +143,16 @@ function PublishCard({ tenantId }: { tenantId: string }) {
               </Badge>
               {bizQ.data?.owner_email && (
                 <span className="text-[11.5px] text-coal-200">
-                  owner {bizQ.data.owner_email} (Google-verified)
+                  signed in as {bizQ.data.owner_email}
                 </span>
               )}
             </div>
-            {!hasLocation && (
+            {!published && !verified && (
+              <span className="text-[11.5px] text-amber">
+                Verify ownership above before publishing.
+              </span>
+            )}
+            {!published && verified && !hasLocation && (
               <span className="text-[11.5px] text-amber">
                 Set a location below before publishing.
               </span>
@@ -151,7 +161,7 @@ function PublishCard({ tenantId }: { tenantId: string }) {
           <Button
             size="sm"
             variant={published ? "outline" : "solid"}
-            disabled={publish.isPending || (!published && !hasLocation)}
+            disabled={publish.isPending || (!published && (!hasLocation || !verified))}
             onClick={() => publish.mutate(!published)}
           >
             {publish.isPending ? "Saving…" : published ? "Unpublish" : "Publish"}
@@ -163,6 +173,96 @@ function PublishCard({ tenantId }: { tenantId: string }) {
       )}
     </Card>
   );
+}
+
+/**
+ * Ownership verification — the trust gate. Google sign-in proves the merchant's
+ * account, not that they own this business; publishing is blocked until they
+ * prove control of the business's contact address via a one-time email code.
+ */
+function VerifyCard({ tenantId }: { tenantId: string }) {
+  const bizQ = useBusiness(tenantId);
+  const qc = useQueryClient();
+  const status = bizQ.data?.verification ?? "unverified";
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [devCode, setDevCode] = useState<string | null>(null);
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["business", tenantId] });
+  const start = useMutation({
+    mutationFn: () => verifyStart(tenantId, email.trim()),
+    onSuccess: (r) => { setDevCode(r.dev_code ?? null); invalidate(); },
+  });
+  const confirm = useMutation({
+    mutationFn: () => verifyConfirm(tenantId, code.trim()),
+    onSuccess: invalidate,
+  });
+
+  if (status === "verified") {
+    return (
+      <Card title="Ownership" subtitle="Required before a business can go live.">
+        <div className="flex items-center gap-2">
+          <Badge tone="ok">Verified</Badge>
+          <span className="text-[12px] text-coal-200">
+            Business contact verified — you can publish below.
+          </span>
+        </div>
+      </Card>
+    );
+  }
+
+  const awaitingCode = start.data?.status === "pending" || status === "pending";
+
+  return (
+    <Card
+      title="Ownership"
+      subtitle="Prove you control this business before it can go live on the map."
+    >
+      <p className="text-[12.5px] text-coal-200">
+        We email a one-time code to the business's contact address. Signing in with Google proves
+        your account, not that you own this business — this step is the real gate.
+      </p>
+      <div className="flex items-end gap-2">
+        <TextField
+          label="Business contact email"
+          value={email}
+          onChange={setEmail}
+          placeholder="owner@business.com"
+        />
+        <Button
+          size="sm"
+          onClick={() => start.mutate()}
+          disabled={!email.includes("@") || start.isPending}
+        >
+          {start.isPending ? "Sending…" : awaitingCode ? "Resend code" : "Send code"}
+        </Button>
+      </div>
+      {start.isError && <span className="text-[12px] text-rust">{errText(start.error)}</span>}
+      {devCode && (
+        <span className="text-[12px] text-amber">
+          Dev mode — code: <span className="font-mono">{devCode}</span>
+        </span>
+      )}
+      {awaitingCode && (
+        <div className="flex items-end gap-2">
+          <TextField label="Enter code" value={code} onChange={setCode} placeholder="6-digit code" />
+          <Button
+            size="sm"
+            onClick={() => confirm.mutate()}
+            disabled={code.trim().length < 4 || confirm.isPending}
+          >
+            {confirm.isPending ? "Checking…" : "Verify"}
+          </Button>
+        </div>
+      )}
+      {confirm.isError && <span className="text-[12px] text-rust">{errText(confirm.error)}</span>}
+    </Card>
+  );
+}
+
+function errText(err: unknown): string {
+  if (err instanceof OnboardApiError) return err.detail || `Error ${err.status}`;
+  return "Something went wrong — try again.";
 }
 
 /**

@@ -3,11 +3,13 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
 
 import { CopyField } from "./CopyField";
+import { VerifySection } from "./VerifySection";
 
 /**
- * Final step — the share card. tenant_id === slug (create returns the
- * slug as tenant_id), so the URL param is all this step needs. Atlas
- * honors ?tenant= as of slice 6, so "Open your chat" scopes correctly.
+ * Final step — the share card plus the ownership-verification gate.
+ * tenant_id === slug (create returns the slug as tenant_id), so the URL
+ * param is all this step needs. Atlas honors ?tenant= as of slice 6, so
+ * "Open your chat" scopes correctly.
  */
 export function DoneStep({ tenantId }: { tenantId: string }) {
   const shareUrl = `https://${tenantId}.chat.plnt.work`;
@@ -19,6 +21,7 @@ export function DoneStep({ tenantId }: { tenantId: string }) {
         Share this link — customers who open it can chat and book directly.
       </p>
       <CopyField value={shareUrl} label="share link" />
+      <VerifySection tenantId={tenantId} />
       <div className="flex items-center gap-3">
         <Button asChild>
           <Link to={`/atlas?tenant=${encodeURIComponent(tenantId)}`}>Open your chat</Link>

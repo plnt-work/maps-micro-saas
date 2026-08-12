@@ -361,6 +361,144 @@ def install_first_agent(
     return install_agent(body.tenant_id, body.slug, AgentInstall(config=body.config))
 
 
+# ─────────────────────────────────────────────────────────── ownership verify
+
+# A claimed business is a draft until the merchant proves control of the
+# business's contact address: we email a one-time code to an address they
+# supply and require it back before the storefront can go live on the map.
+# This is a lightweight proof (email possession), not a cryptographic one —
+# the admin override + manual review remain the backstop for edge cases.
+
+OTP_TTL = 600            # code lifetime, seconds
+OTP_RESEND_COOLDOWN = 60  # min seconds between sends
+OTP_MAX_ATTEMPTS = 5      # wrong-code tries before the code is burned
+
+
+def _dev_otp_enabled() -> bool:
+    """When set, verify/start echoes the code in its response so local demos
+    and tests work without a live Resend key. Off by default."""
+    return os.environ.get("PLNT_CLOUD_DEV_OTP", "").strip() in {"1", "true", "yes"}
+
+
+def verification_status(meta: dict[str, Any] | None) -> str:
+    """`verified` | `pending` | `unverified` for a tenant's meta block."""
+    v = (meta or {}).get("verification")
+    if isinstance(v, dict) and v.get("status") in {"verified", "pending"}:
+        return str(v["status"])
+    return "unverified"
+
+
+def is_verified(meta: dict[str, Any] | None) -> bool:
+    return verification_status(meta) == "verified"
+
+
+class VerifyStartRequest(BaseModel):
+    contact_email: str
+
+
+@router.post("/tenants/{tid}/verify/start")
+def verify_start(
+    tid: str, body: VerifyStartRequest,
+    email: str = Depends(require_onboard_session),
+) -> dict[str, Any]:
+    """Send a 6-digit ownership code to the business contact address. Owner-gated."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.auth_deps import sign_code
+
+    require_owned(tid, email)
+    contact = body.contact_email.strip().lower()
+    if "@" not in contact or "." not in contact.split("@")[-1]:
+        raise HTTPException(422, "a valid contact email is required")
+
+    meta = _load_meta(tid) or {}
+    existing = meta.get("verification") if isinstance(meta.get("verification"), dict) else {}
+    if existing.get("status") == "verified":
+        return {"status": "verified", "contact": existing.get("contact"), "sent": False}
+    last = float(existing.get("sent_at") or 0)
+    if last and time.time() - last < OTP_RESEND_COOLDOWN:
+        wait = int(OTP_RESEND_COOLDOWN - (time.time() - last))
+        raise HTTPException(429, f"code already sent — retry in {wait}s")
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    meta["verification"] = {
+        "status": "pending",
+        "method": "email",
+        "contact": contact,
+        "code_hash": sign_code(f"{tid}:{code}"),
+        "expires": time.time() + OTP_TTL,
+        "sent_at": time.time(),
+        "attempts": 0,
+    }
+    _save_meta(tid, meta)
+
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    name = str(biz.get("name") or meta.get("display_name") or tid)
+    from services import email as email_svc
+    sent = email_svc.send_email(
+        to=contact,
+        subject=f"Verify ownership of {name} on plnt",
+        body=(
+            f"Your plnt ownership verification code for {name} is: {code}\n\n"
+            f"Enter it in your console to publish your storefront. "
+            f"It expires in {OTP_TTL // 60} minutes.\n\n"
+            f"If you didn't request this, you can ignore this email."
+        ),
+    )
+    out: dict[str, Any] = {"status": "pending", "contact": contact, "sent": sent}
+    if not sent and _dev_otp_enabled():
+        # Dev/demo only, behind an explicit flag — never exposed in prod.
+        out["dev_code"] = code
+    return out
+
+
+class VerifyConfirmRequest(BaseModel):
+    code: str
+
+
+@router.post("/tenants/{tid}/verify/confirm")
+def verify_confirm(
+    tid: str, body: VerifyConfirmRequest,
+    email: str = Depends(require_onboard_session),
+) -> dict[str, Any]:
+    """Confirm the ownership code. Owner-gated."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.auth_deps import sign_code
+
+    require_owned(tid, email)
+    meta = _load_meta(tid) or {}
+    v = meta.get("verification") if isinstance(meta.get("verification"), dict) else {}
+    if v.get("status") == "verified":
+        return {"status": "verified"}
+    if v.get("status") != "pending":
+        raise HTTPException(409, "no verification in progress — start one first")
+    if time.time() > float(v.get("expires") or 0):
+        raise HTTPException(410, "code expired — request a new one")
+    if int(v.get("attempts") or 0) >= OTP_MAX_ATTEMPTS:
+        raise HTTPException(429, "too many attempts — request a new code")
+
+    supplied = body.code.strip()
+    if not hmac_compare(sign_code(f"{tid}:{supplied}"), str(v.get("code_hash") or "")):
+        v["attempts"] = int(v.get("attempts") or 0) + 1
+        meta["verification"] = v
+        _save_meta(tid, meta)
+        raise HTTPException(400, "incorrect code")
+
+    meta["verification"] = {
+        "status": "verified",
+        "method": v.get("method", "email"),
+        "contact": v.get("contact"),
+        "verified_at": time.time(),
+        "verified_by": "otp",
+    }
+    _save_meta(tid, meta)
+    return {"status": "verified"}
+
+
+def hmac_compare(a: str, b: str) -> bool:
+    import hmac as _hmac
+    return _hmac.compare_digest(a, b)
+
+
 # ─────────────────────────────────────────────────────────── logout
 
 

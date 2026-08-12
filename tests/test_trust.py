@@ -79,8 +79,17 @@ def test_http_middleware_429s_flood(home, monkeypatch):
 # ─────────────────────────────────────────────── publish gate
 
 
+def _verify(tid: str) -> None:
+    """Mark a tenant ownership-verified directly (bypasses the OTP email)."""
+    from surface.admin import _load_meta, _save_meta
+    meta = _load_meta(tid) or {}
+    meta["verification"] = {"status": "verified", "method": "email"}
+    _save_meta(tid, meta)
+
+
 def test_publish_requires_location(home):
     _provision("t1", business={"name": "T1"})  # no lat/lng
+    _verify("t1")
     c = _admin_client()
     r = c.patch("/v1/admin/tenants/t1/publish", json={"published": True}, headers=ADMIN)
     assert r.status_code == 400
@@ -90,6 +99,20 @@ def test_publish_requires_location(home):
     r = c.patch("/v1/admin/tenants/t1/publish", json={"published": True}, headers=ADMIN)
     assert r.status_code == 200 and r.json()["published"] is True
     assert c.get("/v1/admin/tenants/t1/business", headers=ADMIN).json()["published"] is True
+
+
+def test_publish_blocked_until_verified(home):
+    _provision("t1", business={"name": "T1", "lat": 1.0, "lng": 2.0})
+    c = _admin_client()
+    # Location is set but ownership is not proven → publish is refused.
+    r = c.patch("/v1/admin/tenants/t1/publish", json={"published": True}, headers=ADMIN)
+    assert r.status_code == 409
+    assert c.get("/v1/admin/tenants/t1/business", headers=ADMIN).json()["verification"] == "unverified"
+
+    _verify("t1")
+    r = c.patch("/v1/admin/tenants/t1/publish", json={"published": True}, headers=ADMIN)
+    assert r.status_code == 200 and r.json()["published"] is True
+    assert c.get("/v1/admin/tenants/t1/business", headers=ADMIN).json()["verification"] == "verified"
 
 
 def test_new_tenant_is_draft_by_default(home):

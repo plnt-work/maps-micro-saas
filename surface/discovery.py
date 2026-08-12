@@ -35,6 +35,7 @@ def area(
     limit: int = Query(default=200),
 ) -> dict[str, Any]:
     from surface.admin import _list_tenant_ids, _load_meta
+    from surface.onboard import is_verified
 
     box = _parse_bbox(bbox) if bbox else None
     want = vertical.strip().lower()
@@ -42,7 +43,8 @@ def area(
 
     for tid in _list_tenant_ids():
         meta = _load_meta(tid)
-        if meta is None or not meta.get("published"):
+        # Only verified + published tenants surface as public map pins.
+        if meta is None or not meta.get("published") or not is_verified(meta):
             continue
         biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
         lat, lng = biz.get("lat"), biz.get("lng")
