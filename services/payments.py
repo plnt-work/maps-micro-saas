@@ -27,6 +27,12 @@ _API_BASE = "https://api.stripe.com/v1"
 _DEFAULT_CURRENCY = "inr"
 
 
+class PaymentUnavailable(RuntimeError):
+    """Stripe was unreachable or returned a 5xx — a *retryable* outage, distinct
+    from a clean decline/404 (which returns None). Callers should surface this
+    as 'try again', not as 'not paid', and alert the merchant."""
+
+
 def _secret_key() -> str:
     return os.environ.get("STRIPE_SECRET_KEY", "")
 
@@ -106,12 +112,34 @@ def create_deposit_intent(
     }
 
 
+def _get_strict(path: str) -> dict[str, Any] | None:
+    """Like `_get`, but a transport error or Stripe 5xx raises
+    PaymentUnavailable instead of being flattened to None — so a real outage is
+    distinguishable from a clean 4xx (unknown intent → None)."""
+    key = _secret_key()
+    if not key:
+        return None
+    try:
+        with httpx.Client(timeout=15.0) as client:
+            r = client.get(f"{_API_BASE}/{path}", auth=(key, ""))
+    except httpx.HTTPError as exc:
+        log.warning("stripe GET %s unreachable: %s", path, exc)
+        raise PaymentUnavailable(str(exc)) from exc
+    if r.status_code // 100 == 5:
+        log.warning("stripe GET %s → %s: %s", path, r.status_code, r.text[:300])
+        raise PaymentUnavailable(f"stripe returned {r.status_code}")
+    if r.status_code // 100 != 2:
+        return None
+    return r.json()
+
+
 def intent_status(payment_intent_id: str) -> str | None:
     """Current PaymentIntent status (e.g. 'succeeded', 'requires_payment_method')
-    or None when disabled/unknown."""
+    or None when disabled/unknown. Raises PaymentUnavailable on a Stripe outage
+    (5xx / unreachable) so callers don't misread it as 'not paid'."""
     if not is_enabled() or not payment_intent_id:
         return None
-    resp = _get(f"payment_intents/{payment_intent_id}")
+    resp = _get_strict(f"payment_intents/{payment_intent_id}")
     return str(resp.get("status")) if resp else None
 
 

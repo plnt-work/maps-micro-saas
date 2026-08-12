@@ -8,10 +8,13 @@ confirmed, and fire the merchant notification the saga deferred.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+
+log = logging.getLogger("plnt_cloud.payments_surface")
 
 router = APIRouter(prefix="/v1/payments", tags=["payments"])
 
@@ -38,6 +41,7 @@ async def settle_deposit(body: SettleRequest) -> dict[str, Any]:
     """Verify the deposit was paid, then confirm the booking. Idempotent."""
     from surface.admin import _load_meta
     from services import payments, email
+    from services.payments import PaymentUnavailable
     from workflows.bookings_store import bookings_for
     from tenancy.notifications import append as feed_append
 
@@ -56,10 +60,25 @@ async def settle_deposit(body: SettleRequest) -> dict[str, Any]:
     if not booking.payment_intent_id:
         raise HTTPException(400, "booking has no deposit to settle")
 
-    status = payments.intent_status(booking.payment_intent_id)
+    try:
+        status = payments.intent_status(booking.payment_intent_id)
+    except PaymentUnavailable as exc:
+        # Stripe outage — NOT a decline. Alert the merchant so a stuck deposit
+        # is visible, and tell the client to retry (503 is retryable). We leave
+        # the booking untouched so a later settle can still succeed.
+        log.warning("settle-deposit: stripe unavailable for %s: %s", body.booking_id, exc)
+        feed_append(
+            body.tenant_id,
+            kind="payment_failed",
+            title="Deposit could not be verified",
+            body=(f"Payment processor was unreachable while confirming booking "
+                  f"{booking.booking_id}. The customer was asked to retry."),
+            data={"booking_id": booking.booking_id, "reason": "stripe_unavailable"},
+        )
+        raise HTTPException(503, "payment processor unavailable — please retry in a moment") from exc
     if status != "succeeded":
-        # Not paid yet (or Stripe unreachable) — client should retry after the
-        # Element confirms. 402 = payment required.
+        # Cleanly not paid yet — client should retry after the Element confirms.
+        # 402 = payment required.
         raise HTTPException(402, f"deposit not paid (intent status: {status or 'unknown'})")
 
     store.set_payment(body.booking_id, payment_status="paid", status="confirmed")
@@ -111,5 +130,6 @@ async def _schedule_reminder(tenant_id: str, booking, business_name: str) -> Non
             task_queue=TASK_QUEUE,
             id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
         )
-    except Exception:  # noqa: BLE001 — reminder scheduling is non-critical
-        pass
+    except Exception as exc:  # noqa: BLE001 — non-critical, but never silent
+        log.warning("reminder scheduling failed for %s/%s: %s",
+                    tenant_id, booking.booking_id, exc)

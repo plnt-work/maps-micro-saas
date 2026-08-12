@@ -113,6 +113,73 @@ def test_settle_requires_paid_intent(home, monkeypatch):
     assert r2.status_code == 200 and r2.json()["payment_status"] == "paid"
 
 
+def test_settle_stripe_outage_is_retryable_and_alerts_merchant(home, monkeypatch):
+    """A Stripe outage must not read as 'not paid': the client gets a retryable
+    503, the booking is left intact, and the merchant feed shows the failure."""
+    from services import payments
+    from services.payments import PaymentUnavailable
+    from workflows.bookings_store import bookings_for
+    from tenancy.notifications import list_notifications
+
+    _provision("t1")
+    bookings_for("t1").upsert_confirmed(
+        idempotency_key="k", booking_id="bk5", business_id="b", slot="s",
+        user_contact="u", status="pending_payment", deposit_cents=20000,
+        payment_intent_id="pi_5", payment_status="requires_payment",
+    )
+    c = _client()
+
+    def _boom(pid):
+        raise PaymentUnavailable("stripe returned 503")
+    monkeypatch.setattr(payments, "intent_status", _boom)
+
+    r = c.post("/v1/payments/settle-deposit", json={"tenant_id": "t1", "booking_id": "bk5"})
+    assert r.status_code == 503
+    # Booking untouched so a later retry can still settle it.
+    assert bookings_for("t1").get("bk5").status == "pending_payment"
+    # Merchant was alerted.
+    kinds = [n["kind"] for n in list_notifications("t1")]
+    assert "payment_failed" in kinds
+
+
+def test_settle_confirms_customer_and_schedules_reminder(home, monkeypatch):
+    """The identity→confirmation→reminder wiring: a settled deposit with a
+    captured customer email + policy sends the confirmation email and schedules
+    the reminder. Previously uncovered end-to-end."""
+    from services import payments, email
+    from surface import payments as payments_surface
+    from workflows.bookings_store import bookings_for
+
+    _provision("t1")
+    store = bookings_for("t1")
+    store.upsert_confirmed(
+        idempotency_key="k", booking_id="bk6", business_id="b", slot="2026-09-01T19:30:00",
+        user_contact="u", status="pending_payment", deposit_cents=20000,
+        payment_intent_id="pi_6", payment_status="requires_payment",
+        customer_email="diner@example.com",
+    )
+    store.set_reminder_policy("bk6", reminder_minutes=30, confirm_customer=True,
+                              business_name="Leopold Cafe")
+
+    emails: list[dict] = []
+    monkeypatch.setattr(email, "send_email",
+                        lambda **kw: emails.append(kw) or True)
+    reminders: list[tuple] = []
+    async def _sched(tenant_id, booking, business_name):
+        reminders.append((tenant_id, booking.booking_id, business_name))
+    monkeypatch.setattr(payments_surface, "_schedule_reminder", _sched)
+    monkeypatch.setattr(payments, "intent_status", lambda pid: "succeeded")
+
+    c = _client()
+    r = c.post("/v1/payments/settle-deposit", json={"tenant_id": "t1", "booking_id": "bk6"})
+    assert r.status_code == 200 and r.json()["status"] == "confirmed"
+
+    assert len(emails) == 1
+    assert emails[0]["to"] == "diner@example.com"
+    assert "Leopold Cafe" in emails[0]["subject"]
+    assert reminders == [("t1", "bk6", "Leopold Cafe")]
+
+
 def test_settle_unknown_booking_404(home):
     _provision("t1")
     c = _client()
