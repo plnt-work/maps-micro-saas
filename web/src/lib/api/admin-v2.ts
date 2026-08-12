@@ -64,6 +64,8 @@ export interface OverviewTotals {
   conversations_7d: number;
   bookings_7d: number;
   users_7d: number;
+  /** No-show deposits captured (paid) in the window, minor units. */
+  deposits_7d_cents: number;
 }
 
 /** GET /v1/admin/tenants/:tid/overview — the Merchant Home payload. */
@@ -100,7 +102,12 @@ export interface Booking {
   /** Fidelity — what the merchant needs to prep. null when not captured. */
   party_size?: number | null;
   customer_name?: string | null;
+  customer_email?: string | null;
   vertical?: string | null;
+  /** No-show deposit — amount in minor units, its capture state, currency. */
+  deposit_cents?: number | null;
+  payment_status?: string | null;
+  currency?: string | null;
 }
 
 export interface BookingsQuery {

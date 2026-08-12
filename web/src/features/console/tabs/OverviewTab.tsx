@@ -1,8 +1,9 @@
 /**
  * Merchant Home — the task-first landing for a tenant operator.
  *
- * NOT a KPI-card grid and NOT a two-panel split. Flowing, scannable
- * sections stacked vertically, each answering an operator question:
+ * A slim Material stat row (7-day: conversations, bookings, guests, deposits
+ * captured) tops flowing, scannable sections, each answering an operator
+ * question:
  *
  *   Today          → what's on the books right now (lead line + list)
  *   Your agents    → which micro-agents are working, how busy
@@ -12,7 +13,7 @@
  * fallback in live mode — a fresh tenant renders designed empty states
  * ("share your chat link"), never seeded demo businesses.
  */
-import { ArrowRight, Bot, CalendarClock, CircleAlert, CircleCheck } from "lucide-react";
+import { ArrowRight, Bot, CalendarClock, CircleAlert, CircleCheck, MessageSquareText, CalendarCheck, Users, ShieldCheck } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 import { useOverview } from "@/lib/queries/admin";
@@ -72,8 +73,8 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
         transition={transitionFor(reduced)}
         className="space-y-10"
       >
-        {/* Slim inline totals — a summary line, not four big boxes. */}
-        <TotalsLine data={data} loading={isLoading} />
+        {/* Material stat row — the 7-day pulse of the storefront. */}
+        <StatRow data={data} loading={isLoading} />
 
         <TodaySection
           data={data}
@@ -91,9 +92,9 @@ export default function OverviewTab({ tenantId, onNavigate }: Props) {
   );
 }
 
-/* ─── slim totals line ──────────────────────────────────────────── */
+/* ─── stat row ───────────────────────────────────────────────────── */
 
-function TotalsLine({
+function StatRow({
   data,
   loading,
 }: {
@@ -101,26 +102,54 @@ function TotalsLine({
   loading: boolean;
 }) {
   if (loading) {
-    return <div className="h-4 w-72 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />;
+    return (
+      <div className="-mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-[76px] rounded-xl border border-[color:var(--color-g-line)] bg-white animate-pulse-soft"
+          />
+        ))}
+      </div>
+    );
   }
   const t = data?.totals;
   if (!t) return null;
+  const deposits = t.deposits_7d_cents ?? 0;
   return (
-    <p className="text-[13px] text-[color:var(--color-g-ink-2)] -mt-4">
-      Last 7 days ·{" "}
-      <Num n={t.conversations_7d} unit="conversation" />,{" "}
-      <Num n={t.bookings_7d} unit="booking" />,{" "}
-      <Num n={t.users_7d} unit="guest" />.
-    </p>
+    <div className="-mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <StatCard icon={MessageSquareText} label="Conversations" value={String(t.conversations_7d)} />
+      <StatCard icon={CalendarCheck} label="Bookings" value={String(t.bookings_7d)} />
+      <StatCard icon={Users} label="Guests" value={String(t.users_7d)} />
+      <StatCard
+        icon={ShieldCheck}
+        label="Deposits held"
+        value={deposits > 0 ? `₹${(deposits / 100).toLocaleString("en-IN")}` : "—"}
+      />
+    </div>
   );
 }
 
-function Num({ n, unit }: { n: number; unit: string }) {
+function StatCard({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof MessageSquareText;
+  label: string;
+  value: string;
+}) {
   return (
-    <span>
-      <span className="font-medium text-[color:var(--color-g-ink)]">{n}</span>{" "}
-      {n === 1 ? unit : `${unit}s`}
-    </span>
+    <div className="rounded-xl border border-[color:var(--color-g-line)] bg-white px-4 py-3">
+      <div className="flex items-center gap-1.5 text-[12px] text-[color:var(--color-g-ink-2)]">
+        <Icon className="size-3.5" aria-hidden />
+        <span>{label}</span>
+      </div>
+      <div className="mt-1 text-[22px] font-medium leading-none text-[color:var(--color-g-ink)] tabular-nums">
+        {value}
+      </div>
+      <div className="mt-1 text-[11px] text-[color:var(--color-g-ink-2)]">last 7 days</div>
+    </div>
   );
 }
 

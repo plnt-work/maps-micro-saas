@@ -48,7 +48,12 @@ export default function SettingsTab({ tenantId, tenant, onDelete }: Props) {
       <Card title="Tenant">
         <Row label="Tenant id" value={<span className="font-mono">{tenantId}</span>} />
         <Row label="Display name" value={tenant?.display_name ?? "—"} />
-        <Row label="Home" value={<span className="font-mono text-[12px] break-all">{tenant?.home ?? "—"}</span>} />
+        {/* Show the customer-facing chat link, not the server home path — the
+            filesystem location is infra, not something a merchant should see. */}
+        <Row
+          label="Chat link"
+          value={<span className="font-mono text-[12px] break-all">{tenantId}.chat.plnt.work</span>}
+        />
         <Row label="Created" value={tenant ? absoluteFromSeconds(tenant.created_at) : "—"} />
       </Card>
 

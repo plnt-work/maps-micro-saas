@@ -90,6 +90,7 @@ def test_overview_fresh_tenant_zeros(client):
     assert body["needs_attention"] == []
     assert body["totals"] == {
         "conversations_7d": 0, "bookings_7d": 0, "users_7d": 0,
+        "deposits_7d_cents": 0,
     }
 
 
@@ -144,9 +145,11 @@ def test_overview_seeded_aggregates(client):
     assert agents["booking-restaurant"]["chats_7d"] == 1
     assert agents["booking-restaurant"]["enabled"] is True
 
-    # totals — 2 distinct sessions, 2 distinct users, 3 bookings created in 7d.
+    # totals — 2 distinct sessions, 2 distinct users, 3 bookings created in 7d,
+    # no paid deposits.
     assert body["totals"] == {
         "conversations_7d": 2, "bookings_7d": 3, "users_7d": 2,
+        "deposits_7d_cents": 0,
     }
     assert body["needs_attention"] == []
 
@@ -176,3 +179,26 @@ def test_overview_needs_attention_from_compensation(client):
     assert na[0]["kind"] == "booking_failed"
     assert "bkg_1" in na[0]["detail"]
     assert isinstance(na[0]["ts"], (int, float))
+
+
+def test_overview_deposits_counts_only_paid(client):
+    """deposits_7d_cents sums captured (paid) deposits only — a requested but
+    unpaid deposit doesn't inflate the merchant's no-show-protection figure."""
+    c, _ = client
+    _provision({"name": "T1", "address": "x"})
+    from workflows.bookings_store import bookings_for
+
+    store = bookings_for(TID)
+    store.upsert_confirmed(
+        idempotency_key="p1", booking_id="paid_1", business_id="b",
+        slot="2099-01-01T20:00:00", user_contact="u-a",
+        deposit_cents=20000, payment_status="paid",
+    )
+    store.upsert_confirmed(
+        idempotency_key="p2", booking_id="unpaid_1", business_id="b",
+        slot="2099-01-01T21:00:00", user_contact="u-b",
+        deposit_cents=50000, payment_status="requires_payment",
+    )
+
+    totals = c.get(f"/v1/admin/tenants/{TID}/overview", headers=AUTH).json()["totals"]
+    assert totals["deposits_7d_cents"] == 20000  # only the paid one

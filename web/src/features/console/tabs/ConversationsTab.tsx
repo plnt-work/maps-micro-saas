@@ -23,7 +23,7 @@ import { useSessions, useTranscript, useUsers } from "@/lib/queries/admin";
 import { SessionStatusBadge } from "../badges";
 import PageHeader from "../PageHeader";
 import {
-  absoluteFromSeconds, businessNameOf, relativeFromSeconds, truncate,
+  absoluteFromSeconds, relativeFromSeconds, truncate,
 } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -74,11 +74,6 @@ export default function ConversationsTab({ tenantId }: Props) {
         header: "User",
         cell: (info) => <span>{String(info.getValue())}</span>,
         size: 130,
-      },
-      {
-        accessorKey: "business_id",
-        header: "Business",
-        cell: (info) => <span className="text-coal-100">{businessNameOf(info.getValue() as string | null)}</span>,
       },
       {
         accessorKey: "message_count",

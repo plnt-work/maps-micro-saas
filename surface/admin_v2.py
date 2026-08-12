@@ -61,6 +61,10 @@ def _ledger_to_booking(b) -> dict[str, Any]:
         "customer_name": b.customer_name,
         "customer_email": b.customer_email,
         "vertical": b.vertical,
+        # No-show protection — drives the console's Deposit column.
+        "deposit_cents": b.deposit_cents,
+        "payment_status": b.payment_status,
+        "currency": b.currency,
     }
 
 
@@ -78,6 +82,9 @@ def _order_to_booking(order) -> dict[str, Any]:
         "customer_name": None,
         "customer_email": None,
         "vertical": None,
+        "deposit_cents": None,
+        "payment_status": None,
+        "currency": None,
     }
 
 
@@ -219,13 +226,19 @@ def _totals_7d(tid: str, since: float) -> dict[str, int]:
         if uid:
             users.add(str(uid))
 
-    bookings_7d = sum(
-        1 for b in _all_bookings(tid, since=since)
+    week = _all_bookings(tid, since=since)
+    # Deposits actually captured (paid), not merely requested — the number a
+    # merchant reads as "no-show protection collected this week".
+    deposits_cents = sum(
+        int(b.get("deposit_cents") or 0)
+        for b in week
+        if b.get("payment_status") == "paid"
     )
     return {
         "conversations_7d": len(sessions),
-        "bookings_7d": bookings_7d,
+        "bookings_7d": len(week),
         "users_7d": len(users),
+        "deposits_7d_cents": deposits_cents,
     }
 
 

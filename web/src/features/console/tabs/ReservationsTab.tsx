@@ -71,26 +71,19 @@ export default function ReservationsTab({ tenantId }: Props) {
         size: 110,
       },
       {
-        accessorKey: "user_id",
-        header: "User",
-        cell: (info) => <span>{String(info.getValue())}</span>,
-        size: 140,
-      },
-      {
-        accessorKey: "business_id",
-        header: "Business",
-        cell: (info) => (
-          <div className="flex flex-col">
-            <span className="text-coal-50 truncate">{businessNameOf(info.getValue() as string)}</span>
-            <span className="font-mono text-[10.5px] text-coal-200">{String(info.getValue())}</span>
-          </div>
-        ),
+        id: "guest",
+        header: "Guest",
+        // The contact the merchant actually needs — the raw web-xxxx user_id is
+        // noise on a single-tenant ledger (the Business column was redundant too).
+        accessorFn: (b) => b.customer_email || b.customer_name || b.user_id,
+        cell: (info) => <span className="text-coal-50 truncate">{String(info.getValue() ?? "—")}</span>,
+        size: 180,
       },
       {
         accessorKey: "slot",
         header: "Slot",
         cell: (info) => <span className="text-coal-100">{slotFromIso(info.getValue() as string)}</span>,
-        size: 200,
+        size: 190,
       },
       {
         accessorKey: "party_size",
@@ -99,7 +92,14 @@ export default function ReservationsTab({ tenantId }: Props) {
           const n = info.getValue() as number | null | undefined;
           return <span className="text-coal-100">{n ? `${n}` : "—"}</span>;
         },
-        size: 70,
+        size: 64,
+      },
+      {
+        id: "deposit",
+        header: "Deposit",
+        accessorFn: (b) => b.deposit_cents ?? 0,
+        cell: (info) => <DepositCell booking={info.row.original} />,
+        size: 120,
       },
       {
         accessorKey: "status",
@@ -225,5 +225,31 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       <dt className="text-coal-200 uppercase tracking-wide text-[10.5px] pt-0.5">{label}</dt>
       <dd className="text-coal-50">{value}</dd>
     </>
+  );
+}
+
+/** No-show deposit: amount + its capture state. Blank when the agent takes no
+ *  deposit (deposit_cents 0/null). */
+function DepositCell({ booking }: { booking: Booking }) {
+  const cents = booking.deposit_cents ?? 0;
+  if (!cents) return <span className="text-coal-200">—</span>;
+  const symbol = (booking.currency ?? "inr").toLowerCase() === "inr" ? "₹" : "";
+  const amount = `${symbol}${(cents / 100).toLocaleString("en-IN")}`;
+  const ps = booking.payment_status ?? "";
+  const tone: Record<string, string> = {
+    paid: "text-emerald-600",
+    refunded: "text-coal-200 line-through",
+    requires_payment: "text-amber-600",
+  };
+  const label: Record<string, string> = {
+    paid: "held",
+    refunded: "refunded",
+    requires_payment: "pending",
+  };
+  return (
+    <span className="flex items-baseline gap-1.5">
+      <span className="tabular-nums text-coal-50">{amount}</span>
+      {label[ps] && <span className={cn("text-[11px]", tone[ps])}>{label[ps]}</span>}
+    </span>
   );
 }
