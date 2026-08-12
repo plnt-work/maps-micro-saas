@@ -564,6 +564,21 @@ class ConversationWorkflow:
 
         if not say:
             say, action = _fallback_reply(trace, self._pending, business_name)
+        elif action is None and self._pending and self._pending.get("slots") and any(
+            t.get("role") == "check_availability" and (t.get("output") or {}).get("slots")
+            for t in trace
+        ):
+            # The synth sometimes narrates the slots but returns action:null —
+            # observed ~2/2 in e2e smoke. Slot chips are a UI contract, not a
+            # stylistic choice, so attach the action deterministically (same
+            # policy as collect_deposit: structured payloads never ride on the
+            # LLM). Only when THIS turn produced availability, so a stale
+            # pending from an earlier turn can't resurrect chips on smalltalk.
+            action = {
+                "kind": "offer_slots",
+                "business_name": str(self._pending.get("business_name") or ""),
+                "slots": list(self._pending.get("slots") or []),
+            }
         self._finalize_say(say, action)
 
     def _finalize_say(self, say: str, action: Any) -> None:
