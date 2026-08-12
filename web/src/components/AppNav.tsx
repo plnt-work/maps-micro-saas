@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 import Logo from "./Logo";
+import AccountMenu from "./AccountMenu";
 import { springFast, crossFade } from "./ui/motion";
 
 export type AppSurface = "atlas" | "console";
@@ -118,8 +119,11 @@ export default function AppNav({ active, children, className }: Props) {
         })}
       </nav>
 
-      {/* Right slot — surface-specific chrome. */}
-      <div className="ml-auto flex items-center gap-3">{children}</div>
+      {/* Right slot — surface-specific chrome + the global account/sign-out. */}
+      <div className="ml-auto flex items-center gap-3">
+        {children}
+        <AccountMenu />
+      </div>
     </header>
   );
 }

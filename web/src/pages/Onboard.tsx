@@ -26,6 +26,7 @@ import {
 } from "../features/onboard/types";
 import { Skeleton } from "../components/ui/Skeleton";
 import Logo from "../components/Logo";
+import AccountMenu from "../components/AccountMenu";
 import { useOnboardMe } from "../lib/queries/onboard";
 
 export default function Onboard() {
@@ -105,9 +106,12 @@ function Shell({ step, children }: { step: StepKey; children: React.ReactNode })
   return (
     <div className="min-h-screen bg-paper-100">
       <div className="mx-auto flex w-full max-w-xl flex-col gap-8 px-6 py-16">
-        <a href="/atlas" className="self-start" aria-label="plnt home">
-          <Logo />
-        </a>
+        <div className="flex items-center justify-between">
+          <a href="/atlas" aria-label="plnt home">
+            <Logo />
+          </a>
+          <AccountMenu />
+        </div>
         <StepIndicator current={step} />
         {children}
       </div>
