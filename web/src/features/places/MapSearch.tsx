@@ -38,26 +38,21 @@ export default function MapSearch({
   return (
     <div
       className={cn(
-        "absolute top-4 z-10 rounded-xl bg-white/96 backdrop-blur-md shadow-lg ring-1 ring-paper-500/60 p-3 space-y-2.5",
-        prominent
-          ? "left-1/2 -translate-x-1/2 w-[min(560px,calc(100%-32px))]"
-          : "left-4 w-[340px] max-w-[calc(100%-32px)]",
+        // Anchored top-left, Google-Maps style, ALWAYS — no centered variant
+        // that jumps sideways when a pin is picked. Only the width eases a
+        // touch when the map is full-bleed, which reads as calm, not a shift.
+        "absolute top-4 left-4 z-10 rounded-xl bg-white/96 backdrop-blur-md shadow-lg ring-1 ring-paper-500/60 p-3 space-y-2.5 transition-[width] duration-200",
+        prominent ? "w-[420px] max-w-[calc(100%-32px)]" : "w-[340px] max-w-[calc(100%-32px)]",
       )}
     >
-      <div className={cn(
-        "flex items-center gap-2 rounded-md border border-paper-500 bg-white transition-colors focus-within:border-iri-blue focus-within:ring-2 focus-within:ring-iri-blue/25",
-        prominent ? "px-3 py-2.5" : "px-2.5 py-1.5",
-      )}>
+      <div className="flex items-center gap-2 rounded-md border border-paper-500 bg-white px-3 py-2 transition-colors focus-within:border-iri-blue focus-within:ring-2 focus-within:ring-iri-blue/25">
         <Search className="size-4 text-ink-100 shrink-0" aria-hidden />
         <input
           type="text"
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
-          placeholder={prominent ? "Search restaurants, salons, and more…" : "Search businesses…"}
-          className={cn(
-            "flex-1 bg-transparent outline-none text-ink-700 placeholder:text-ink-100",
-            prominent ? "text-[15px]" : "text-sm",
-          )}
+          placeholder="Search restaurants, salons, clinics…"
+          className="flex-1 bg-transparent outline-none text-[14px] text-ink-700 placeholder:text-ink-100"
           autoComplete="off"
           spellCheck={false}
         />
