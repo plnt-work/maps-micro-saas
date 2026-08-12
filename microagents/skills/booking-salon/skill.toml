@@ -68,3 +68,8 @@ default = 30
 type = "boolean"
 label = "Email the customer a booking confirmation"
 default = true
+
+[config_schema.allow_guest]
+type = "boolean"
+label = "Allow guest checkout (email only, no Google sign-in)"
+default = true

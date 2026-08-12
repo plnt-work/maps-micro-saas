@@ -320,7 +320,11 @@ export default function ChatPanel({
 
         {identityForSlot && onIdentity && (
           <div className="mr-auto w-full max-w-[340px]">
-            <IdentityGate onEmail={onIdentity} onCancel={onCancelIdentity ?? (() => {})} />
+            <IdentityGate
+              onEmail={onIdentity}
+              onCancel={onCancelIdentity ?? (() => {})}
+              allowGuest={agent.allowGuest !== false}
+            />
           </div>
         )}
 

@@ -45,6 +45,10 @@ export interface AgentDef {
    *  is tappable and sends the literal text as a real chat turn. Keep
    *  4 short ones — the rail is 420px wide. */
   prompts: string[];
+  /** Booking policy: whether guest checkout (email, no Google) is offered.
+   *  Undefined = allowed (default). Set false by the merchant's agent config
+   *  to force Google sign-in. Only meaningful on booking agents. */
+  allowGuest?: boolean;
 }
 
 export const AGENTS: AgentDef[] = [

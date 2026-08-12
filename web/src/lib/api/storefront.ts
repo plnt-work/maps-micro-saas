@@ -50,6 +50,9 @@ export interface StorefrontAgent {
   slug: string;
   display_name: string;
   vertical?: string;
+  /** Booking policy — false when the merchant forbids guest checkout on this
+   *  agent (Google sign-in required). Absent → allowed. */
+  allow_guest?: boolean;
 }
 
 export interface StorefrontResponse {

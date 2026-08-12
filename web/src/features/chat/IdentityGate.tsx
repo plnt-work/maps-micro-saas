@@ -18,9 +18,12 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export default function IdentityGate({
   onEmail,
   onCancel,
+  allowGuest = true,
 }: {
   onEmail: (email: string) => void;
   onCancel: () => void;
+  /** When false the merchant's agent forbids guest checkout — Google only. */
+  allowGuest?: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [guest, setGuest] = useState(false);
@@ -45,7 +48,15 @@ export default function IdentityGate({
 
       <Button size="sm" onClick={google}>Continue with Google</Button>
 
-      {!guest ? (
+      {!allowGuest ? (
+        <button
+          type="button"
+          className="self-start text-[12px] text-ink-200 hover:text-ink-500"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+      ) : !guest ? (
         <button
           type="button"
           className="self-start text-[12px] text-ink-200 underline underline-offset-2 hover:text-ink-500"

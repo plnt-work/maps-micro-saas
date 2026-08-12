@@ -122,7 +122,21 @@ def test_storefront_lists_enabled_agents_only(client):
     agents = r.json()["agents"]
     assert len(agents) == 1
     a = agents[0]
-    assert set(a) == {"slug", "display_name", "vertical"}
+    assert set(a) == {"slug", "display_name", "vertical", "allow_guest"}
     assert a["slug"] == "booking-restaurant"
     assert a["display_name"] == "Table Booking (Restaurant)"
     assert a["vertical"] == "restaurant"
+    assert a["allow_guest"] is True  # default — merchant hasn't forbidden guests
+
+
+def test_storefront_reflects_allow_guest_policy(client):
+    c, _ = client
+    _provision({"place_id": "p1", "name": "Bakasur", "address": "x"})
+    c.post(f"/v1/admin/tenants/{TID}/agents/booking-restaurant", headers=AUTH)
+    # Merchant forbids guest checkout on this agent (Google-only).
+    c.patch(f"/v1/admin/tenants/{TID}/agents/booking-restaurant",
+            headers=AUTH, json={"config": {"allow_guest": False}})
+
+    agents = c.get(f"/v1/tenants/{TID}/storefront").json()["agents"]
+    booking = next(a for a in agents if a["slug"] == "booking-restaurant")
+    assert booking["allow_guest"] is False

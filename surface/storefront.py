@@ -84,20 +84,26 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
 @router.get("/{tid}/storefront")
 def get_storefront(tid: str) -> dict[str, Any]:
     from surface.admin import _load_meta
-    from surface.admin_v2 import _catalog_entry
+    from surface.admin_v2 import _catalog_entry, _agents_dir, _installed_bundles, _read_config
     from microagents.loader import installed_enabled_slugs
 
     meta = _load_meta(tid)
     if meta is None:
         raise HTTPException(404, f"tenant {tid!r} not found")
 
+    bundles = _installed_bundles(_agents_dir(tid))
     agents: list[dict[str, Any]] = []
     for slug in installed_enabled_slugs(tid):
         entry = _catalog_entry(slug) or {}
+        bundle = bundles.get(slug)
+        cfg = _read_config(bundle) if bundle is not None else {}
         agents.append({
             "slug": slug,
             "display_name": str(entry.get("display_name") or slug),
             "vertical": str(entry.get("vertical") or ""),
+            # Booking policy the merchant set — the client uses it to shape the
+            # booking UX (e.g. hide guest checkout when the agent forbids it).
+            "allow_guest": bool(cfg.get("allow_guest", True)),
         })
 
     faqs = meta.get("faqs") if isinstance(meta.get("faqs"), list) else []
