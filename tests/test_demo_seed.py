@@ -1,5 +1,5 @@
-"""The demo seed produces two published, agent-installed tenants that show up
-on the discovery map — the runnable-demo guarantee."""
+"""The demo seed produces published, agent-installed tenants across all four
+verticals that show up on the discovery map — the runnable-demo guarantee."""
 from __future__ import annotations
 
 import pytest
@@ -20,7 +20,7 @@ def home(tmp_path, monkeypatch):
         m.clear_cache()
 
 
-def test_seed_publishes_both_verticals_with_agents(home):
+def test_seed_publishes_all_verticals_with_agents(home):
     from scripts.demo_seed import DEMOS, seed_one
     from surface.discovery import router as disc_router
     from surface.storefront import router as store_router
@@ -35,18 +35,19 @@ def test_seed_publishes_both_verticals_with_agents(home):
     c = TestClient(app)
 
     pins = {b["tenant_id"]: b for b in c.get("/v1/places/area").json()["businesses"]}
-    assert set(pins) == {"demo-bistro", "demo-salon"}
-    assert pins["demo-bistro"]["category"] == "restaurant"
-    assert pins["demo-salon"]["category"] == "salon"
+    # Every seeded tenant is published + verified → appears on the map.
+    assert set(pins) == {d["tid"] for d in DEMOS}
+    # All four verticals are represented.
+    assert {p["category"] for p in pins.values()} == {"restaurant", "salon", "clinic", "pharmacy"}
 
-    # Each has its booking agent installed + enabled (drives real availability).
-    assert "booking-restaurant" in installed_enabled_slugs("demo-bistro")
-    assert "booking-salon" in installed_enabled_slugs("demo-salon")
+    # Each tenant has its intended agent installed + enabled.
+    for d in DEMOS:
+        assert d["agent"] in installed_enabled_slugs(d["tid"])
 
     # Places is disabled in tests → the seed uses the fallback pin (real Google
     # place_ids + live photos/rating only happen when PLNT_CLOUD_PLACES_KEY is
     # set). The storefront still serves a valid, located business.
-    sf = c.get("/v1/tenants/demo-bistro/storefront").json()["business"]
-    assert sf["name"] == "Bistro Colaba"
+    sf = c.get("/v1/tenants/demo-leopold/storefront").json()["business"]
+    assert sf["name"] == "Leopold Cafe"
     assert sf["lat"] and sf["lng"]
     assert sf["photos"] == [] and sf["rating"] is None  # no live data without a key
