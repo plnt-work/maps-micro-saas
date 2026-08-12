@@ -75,6 +75,17 @@ export function useWsChat({ tenantId, sessionId, userId, enabled = true }: Opts)
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
+  // Reset the timeline when the (tenant, session) changes — e.g. switching to a
+  // different business gives that business its own conversation, and returning
+  // to one restores it from its cache. React's documented "reset state on key
+  // change" pattern (during render, not an effect).
+  const convoKey = `${tenantId}:${sessionId}`;
+  const [prevConvoKey, setPrevConvoKey] = useState(convoKey);
+  if (convoKey !== prevConvoKey) {
+    setPrevConvoKey(convoKey);
+    setItems(readCache(tenantId, sessionId));
+  }
+
   // Save every change. Skipping the initial empty state because it would
   // overwrite a freshly-hydrated cache during render.
   useEffect(() => {

@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/Button";
 
 import DisconnectSkeleton from "./DisconnectSkeleton";
 import DepositCard, { type DepositAction } from "./DepositCard";
+import IdentityGate from "./IdentityGate";
 import type { Status, TimelineItem } from "./useWsChat";
 import type { Business } from "../places/types";
 import type { AgentDef } from "../agents/registry";
@@ -55,6 +56,11 @@ interface Props {
    *  the agent can't answer. */
   faqQuestions?: string[];
   pendingBookingSlot?: string | null;
+  /** When set, a slot is waiting on the customer's identity/email before it
+   *  can confirm — the IdentityGate renders inline in the agent's chat. */
+  identityForSlot?: string | null;
+  onIdentity?: (email: string) => void;
+  onCancelIdentity?: () => void;
   onSendRaw: (text: string) => boolean;
   onPickSlot?: (slot: string) => void;
   onPickSearchResult?: (placeId: string) => void;
@@ -70,6 +76,9 @@ export default function ChatPanel({
   tenantId,
   faqQuestions,
   pendingBookingSlot,
+  identityForSlot,
+  onIdentity,
+  onCancelIdentity,
   onSendRaw,
   onPickSlot,
   onPickSearchResult,
@@ -306,6 +315,12 @@ export default function ChatPanel({
         {action?.kind === "collect_deposit" && (
           <div className="mr-auto w-full max-w-[340px]">
             <DepositCard action={action} tenantId={tenantId} onConfirmed={() => {}} />
+          </div>
+        )}
+
+        {identityForSlot && onIdentity && (
+          <div className="mr-auto w-full max-w-[340px]">
+            <IdentityGate onEmail={onIdentity} onCancel={onCancelIdentity ?? (() => {})} />
           </div>
         )}
 

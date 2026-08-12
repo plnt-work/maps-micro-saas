@@ -42,7 +42,6 @@ import EmptyState from "../features/places/EmptyState";
 import SearchResultBanner from "../features/places/SearchResultBanner";
 import AgentStrip from "../features/agents/AgentStrip";
 import ChatPanel, { type ChatAction, type SearchMatch } from "../features/chat/ChatPanel";
-import IdentityGate from "../features/chat/IdentityGate";
 import { getMe } from "../lib/api/onboard";
 import SessionBar, { type LocStatus } from "../features/chat/SessionBar";
 import { useWsChat, type TimelineItem } from "../features/chat/useWsChat";
@@ -112,7 +111,18 @@ export default function Atlas() {
   }, []);
 
   // ─── ws ────────────────────────────────────────────────────────────
-  const { status, items, send: rawSend, sendContact } = useWsChat({ tenantId, sessionId, userId });
+  // Each business gets its OWN conversation: the workflow + timeline are keyed
+  // by (tenant, user, session) and we fold the selected business into the
+  // session. Switching business → a fresh chat; returning → the old one
+  // resumes (same workflow replays). "+ new" rotates the base for all.
+  const chatSessionId = useMemo(() => {
+    if (!selectedId) return sessionId;
+    const slug = selectedId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 48);
+    return `${sessionId}~${slug}`;
+  }, [sessionId, selectedId]);
+  const { status, items, send: rawSend, sendContact } = useWsChat({
+    tenantId, sessionId: chatSessionId, userId,
+  });
 
   // Customer email for booking confirmations/reminders. Persisted per browser
   // once captured (Google sign-in or guest). Re-sent to each new session so
@@ -455,18 +465,13 @@ export default function Atlas() {
                 tenantId={tenantId}
                 faqQuestions={usingStorefront ? store.data?.faq_questions : undefined}
                 pendingBookingSlot={pendingBookingSlot}
+                identityForSlot={slotAwaitingIdentity}
+                onIdentity={onIdentity}
+                onCancelIdentity={() => setSlotAwaitingIdentity(null)}
                 onSendRaw={onSendRaw}
                 onPickSlot={pickSlot}
                 onPickSearchResult={setSelectedId}
               />
-              {slotAwaitingIdentity && (
-                <div className="px-3 pb-2">
-                  <IdentityGate
-                    onEmail={onIdentity}
-                    onCancel={() => setSlotAwaitingIdentity(null)}
-                  />
-                </div>
-              )}
             </>
           ) : selected && agentOptions.length === 0 ? (
             <>
