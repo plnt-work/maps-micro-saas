@@ -22,6 +22,9 @@ interface Props {
   vertical: Vertical | null;
   onVerticalChange: (v: Vertical | null) => void;
   resultCount: number;
+  /** Google-Maps-style: centered + wider search when the map is full-bleed
+   *  (no business selected). Defaults to the compact top-left panel. */
+  prominent?: boolean;
 }
 
 export default function MapSearch({
@@ -30,25 +33,31 @@ export default function MapSearch({
   vertical,
   onVerticalChange,
   resultCount,
+  prominent = false,
 }: Props) {
   return (
     <div
-      className="
-        absolute top-4 left-4 z-10
-        w-[340px] max-w-[calc(100%-32px)]
-        rounded-xl bg-white/96 backdrop-blur-md
-        shadow-lg ring-1 ring-paper-500/60
-        p-3 space-y-2.5
-      "
+      className={cn(
+        "absolute top-4 z-10 rounded-xl bg-white/96 backdrop-blur-md shadow-lg ring-1 ring-paper-500/60 p-3 space-y-2.5",
+        prominent
+          ? "left-1/2 -translate-x-1/2 w-[min(560px,calc(100%-32px))]"
+          : "left-4 w-[340px] max-w-[calc(100%-32px)]",
+      )}
     >
-      <div className="flex items-center gap-2 rounded-md border border-paper-500 bg-white px-2.5 py-1.5 transition-colors focus-within:border-iri-blue focus-within:ring-2 focus-within:ring-iri-blue/25">
+      <div className={cn(
+        "flex items-center gap-2 rounded-md border border-paper-500 bg-white transition-colors focus-within:border-iri-blue focus-within:ring-2 focus-within:ring-iri-blue/25",
+        prominent ? "px-3 py-2.5" : "px-2.5 py-1.5",
+      )}>
         <Search className="size-4 text-ink-100 shrink-0" aria-hidden />
         <input
           type="text"
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Search businesses…"
-          className="flex-1 bg-transparent outline-none text-sm text-ink-700 placeholder:text-ink-100"
+          placeholder={prominent ? "Search restaurants, salons, and more…" : "Search businesses…"}
+          className={cn(
+            "flex-1 bg-transparent outline-none text-ink-700 placeholder:text-ink-100",
+            prominent ? "text-[15px]" : "text-sm",
+          )}
           autoComplete="off"
           spellCheck={false}
         />

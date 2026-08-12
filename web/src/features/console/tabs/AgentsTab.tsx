@@ -209,6 +209,13 @@ export default function AgentsTab({ tenantId }: Props) {
             {marketQ.isLoading && (
               <li className="h-20 rounded-xl bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
             )}
+            {!marketQ.isLoading && marketQ.isError && (
+              <EmptyState
+                icon={Bot}
+                title="Couldn't load the marketplace"
+                description="Check the API and reload to try again."
+              />
+            )}
             {!marketQ.isLoading && marketQ.data?.agents.length === 0 && (
               <EmptyState
                 icon={Bot}

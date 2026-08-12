@@ -28,9 +28,12 @@ import { metaFor } from "./verticals";
 import { COLABA_CENTER } from "./sample-businesses";
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_KEY as string | undefined;
+// DEMO_MAP_ID is Google's documented dev fallback — an *invalid* id (the old
+// "atlas-vector") makes the vector map render zero tiles AND silently drops
+// every AdvancedMarker. Set a real map id in .env.local for production.
 const MAP_ID =
   (import.meta.env.VITE_GOOGLE_MAPS_VECTOR_MAP_ID as string | undefined) ||
-  "atlas-vector"; // fallback; AdvancedMarker auto-disables if invalid
+  "DEMO_MAP_ID";
 
 interface Props {
   businesses: Business[];
@@ -64,6 +67,27 @@ export default function MapSurface(props: Props) {
 
 function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceIds }: Props) {
   const map = useMap();
+
+  // Watchdog for a silent vector-map init stall (observed: map div mounts at
+  // full size but requests zero tiles and drops every AdvancedMarker until
+  // *another* Map is constructed, which kicks the shared renderer awake).
+  // If nothing has painted shortly after mount, construct a throwaway map —
+  // the empirically proven kick — then let GC reclaim it. No-op when healthy.
+  useEffect(() => {
+    if (!map) return;
+    const t = window.setTimeout(() => {
+      const div = map.getDiv();
+      const painted = div.querySelector("canvas") || div.querySelectorAll("img").length > 1;
+      if (!painted) {
+        google.maps.event.trigger(map, "resize");
+        new google.maps.Map(document.createElement("div"), {
+          center: COLABA_CENTER,
+          zoom: 3,
+        });
+      }
+    }, 1200);
+    return () => window.clearTimeout(t);
+  }, [map]);
 
   const fitToBusinesses = useCallback(() => {
     if (!map || businesses.length === 0) return;

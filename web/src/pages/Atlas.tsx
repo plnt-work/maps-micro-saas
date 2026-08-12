@@ -79,7 +79,11 @@ export default function Atlas() {
   // Installed+enabled agents, display-joined against the local registry.
   const storefrontAgents = useMemo<AgentDef[]>(() => {
     const agents = store.data?.agents ?? [];
-    return agents.map((a) => agentDisplayFor(a.slug, a.display_name));
+    return agents.map((a) => ({
+      ...agentDisplayFor(a.slug, a.display_name),
+      // Merchant's guest-checkout policy (default allowed) → drives IdentityGate.
+      allowGuest: a.allow_guest !== false,
+    }));
   }, [store.data]);
 
   const usingStorefront = !!storefrontBusiness;
@@ -401,13 +405,18 @@ export default function Atlas() {
   // Tenant loaded a storefront but hasn't claimed a business.
   const storefrontClaimedNothing = !storefrontLoading && !store.isError && store.data && !store.data.business;
 
+  // Google-Maps feel: in discovery mode the map is full-bleed until the user
+  // picks a place — only then does the 420px chat rail slide in. A tenant
+  // storefront is chat-first, so its rail is always shown.
+  const showRail = usingStorefront || storefrontLoading || !!selected;
+
   return (
     <div className="h-full flex flex-col bg-paper-100 overflow-hidden">
       <AppNav active="atlas">
         <span className="text-[12px] text-ink-200 truncate max-w-[160px]" title={tenantId}>{tenantId}</span>
       </AppNav>
 
-      <div className="flex-1 min-h-0 grid grid-cols-[1fr_420px]">
+      <div className={`flex-1 min-h-0 grid ${showRail ? "grid-cols-[1fr_420px]" : "grid-cols-[1fr]"}`}>
         {/* ─── LEFT: map ─── */}
         <section className="relative min-w-0 bg-[var(--color-map-land)] overflow-hidden">
           <MapSurface
@@ -418,7 +427,9 @@ export default function Atlas() {
             highlightedPlaceIds={highlightedPlaceIds}
           />
           {/* Search/filter chips only make sense against the multi-business
-              seed; a single-business storefront has nothing to filter. */}
+              seed; a single-business storefront has nothing to filter. When the
+              rail is collapsed (nothing picked) the search goes prominent,
+              Google-Maps style. */}
           {!usingStorefront && (
             <MapSearch
               query={query}
@@ -426,10 +437,11 @@ export default function Atlas() {
               vertical={verticalFilter}
               onVerticalChange={setVerticalFilter}
               resultCount={businesses.length}
+              prominent={!showRail}
             />
           )}
           {fallbackActive && !storefrontLoading && (
-            <FallbackNotice claimedNothing={!!storefrontClaimedNothing} error={store.isError} />
+            <FallbackNotice claimedNothing={!!storefrontClaimedNothing} error={store.isError} demo={demoMode} />
           )}
           {showBanner && searchAction && (
             <SearchResultBanner
@@ -441,7 +453,8 @@ export default function Atlas() {
           )}
         </section>
 
-        {/* ─── RIGHT: 420px rail ─── */}
+        {/* ─── RIGHT: 420px rail — only when a place is picked (or storefront) ─── */}
+        {showRail && (
         <aside className="flex flex-col min-h-0 bg-white border-l border-paper-500/60">
           {storefrontLoading ? (
             <RailLoading />
@@ -491,6 +504,7 @@ export default function Atlas() {
             onRequestLocation={requestLocation}
           />
         </aside>
+        )}
       </div>
     </div>
   );
@@ -532,15 +546,20 @@ function NoAgentsState({ businessName }: { businessName: string }) {
 function FallbackNotice({
   claimedNothing,
   error,
+  demo,
 }: {
   claimedNothing: boolean;
   error: boolean;
+  demo: boolean;
 }) {
+  // Discovery pins are REAL published businesses now — only ?demo=1 shows the
+  // local sample seed, and the copy must not confuse the two.
+  const source = demo ? "sample places (demo mode)" : "verified businesses nearby";
   const msg = claimedNothing
-    ? "This tenant hasn't claimed a business yet — showing sample places."
+    ? `This tenant hasn't claimed a business yet — showing ${source}.`
     : error
-    ? "Couldn't load this tenant's storefront — showing sample places."
-    : "Showing sample places.";
+    ? `Couldn't load this tenant's storefront — showing ${source}.`
+    : `Showing ${source}.`;
   return (
     <div className="absolute bottom-4 left-4 z-10 max-w-[320px] rounded-lg border border-paper-500 bg-white/90 px-3 py-2 text-[12px] text-ink-200 shadow-md backdrop-blur">
       {msg}

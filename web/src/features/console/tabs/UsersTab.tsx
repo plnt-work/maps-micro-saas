@@ -113,7 +113,7 @@ function UserDrawer({
   userId: string;
   onJumpToConversations: () => void;
 }) {
-  const { data, isLoading } = useUser(tenantId, userId);
+  const { data, isLoading, isError } = useUser(tenantId, userId);
   const erase = useDeleteUserData(tenantId);
 
   return (
@@ -128,7 +128,9 @@ function UserDrawer({
       <DrawerBody className="space-y-5">
         <section>
           <h3 className="text-[12px] uppercase tracking-wide text-coal-200 mb-2">Bookings</h3>
-          {!isLoading && data && data.bookings.length === 0 ? (
+          {isError ? (
+            <div className="text-[12px] text-coal-200">Couldn't load bookings.</div>
+          ) : !isLoading && data && data.bookings.length === 0 ? (
             <div className="text-[12px] text-coal-200">No bookings yet.</div>
           ) : (
             <ul className="space-y-2">
@@ -148,7 +150,9 @@ function UserDrawer({
 
         <section>
           <h3 className="text-[12px] uppercase tracking-wide text-coal-200 mb-2">Sessions</h3>
-          {!isLoading && data && data.sessions.length === 0 ? (
+          {isError ? (
+            <div className="text-[12px] text-coal-200">Couldn't load sessions.</div>
+          ) : !isLoading && data && data.sessions.length === 0 ? (
             <div className="text-[12px] text-coal-200">No sessions yet.</div>
           ) : (
             <ul className="space-y-2">
