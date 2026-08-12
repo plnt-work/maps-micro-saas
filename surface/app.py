@@ -15,6 +15,7 @@ from surface.admin import router as admin_router
 from surface.admin_v2 import router as admin_v2_router, marketplace_router
 from surface.auth import router as auth_router
 from surface.bookings_v2 import router as bookings_v2_router
+from surface.reservations import router as reservations_router
 from surface.catalogue_admin import router as catalogue_admin_router
 from surface.docs_upload import router as docs_upload_router
 from surface.onboard import router as onboard_router
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(marketplace_router)
     app.include_router(auth_router)
     app.include_router(bookings_v2_router)
+    app.include_router(reservations_router)
     app.include_router(catalogue_admin_router)
     app.include_router(docs_upload_router)
     app.include_router(discovery_router)

@@ -44,6 +44,7 @@ import AgentStrip from "../features/agents/AgentStrip";
 import ChatPanel, { type ChatAction, type SearchMatch } from "../features/chat/ChatPanel";
 import { getMe } from "../lib/api/onboard";
 import SessionBar, { type LocStatus } from "../features/chat/SessionBar";
+import YourBookings from "../features/chat/YourBookings";
 import { useWsChat, type TimelineItem } from "../features/chat/useWsChat";
 
 import { SAMPLE_BUSINESSES } from "../features/places/sample-businesses";
@@ -413,6 +414,7 @@ export default function Atlas() {
   return (
     <div className="h-full flex flex-col bg-paper-100 overflow-hidden">
       <AppNav active="atlas">
+        <YourBookings email={customerEmail} />
         <span className="text-[12px] text-ink-200 truncate max-w-[160px]" title={tenantId}>{tenantId}</span>
       </AppNav>
 
