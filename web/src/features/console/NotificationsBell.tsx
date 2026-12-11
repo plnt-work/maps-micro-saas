@@ -1,87 +1,101 @@
 /**
- * NotificationsBell — topbar bell with unread badge + feed dialog.
- * Data: useNotifications (poll) + useMarkNotificationsRead.
+ * NotificationsBell: what has happened since the owner last looked.
+ *
+ * A notice about a booking is written here from who booked and for when
+ * ("Asha Kulkarni booked", "Wednesday 9 December, 10:30 AM"), and opens that
+ * booking. The server's own wording names a booking by its id, which tells
+ * an owner nothing, so it is used only for notices with no booking behind
+ * them.
  */
 import { useState } from "react";
 import { Bell } from "lucide-react";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/Dialog";
 import { cn } from "@/lib/cn";
-import { relativeFromSeconds } from "@/lib/format";
+import type { NotificationEntry } from "@/lib/api/admin-v2";
 import { useMarkNotificationsRead, useNotifications } from "@/lib/queries/admin";
+import { FOCUS } from "@/features/page/editor/controls";
 
-export default function NotificationsBell({ tenantId }: { tenantId: string | null }) {
+import { Empty, Panel, Row, Rows } from "./parts";
+import { happened, when } from "./words";
+
+/** What happened to a booking, said about the person. */
+const DID: Record<string, string> = {
+  booking_confirmed: "booked",
+  booking_cancelled: "cancelled their booking",
+  booking_compensated: "could not be booked",
+  booking_reminder: "was sent a reminder",
+};
+
+function said(n: NotificationEntry): { title: string; note: string } {
+  const did = DID[n.kind];
+  if (n.booking && did) {
+    return {
+      title: `${n.booking.name || "A customer"} ${did}`,
+      note: `${n.kind === "booking_compensated" ? "They asked for" : "For"} ${when(n.booking.slot)}${n.data.refunded ? ". Their deposit was returned." : ""}`,
+    };
+  }
+  return { title: n.title, note: n.booking ? when(n.booking.slot) : n.body };
+}
+
+export default function NotificationsBell({
+  tenantId, onOpenBooking,
+}: { tenantId: string | null; onOpenBooking: (bookingId: string) => void }) {
   const [open, setOpen] = useState(false);
   const { data } = useNotifications(tenantId, { limit: 50 });
   const markRead = useMarkNotificationsRead(tenantId);
 
-  const notifications = data?.notifications ?? [];
+  const notices = data?.notifications ?? [];
   const unread = data?.unread_count ?? 0;
-  const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
+
+  /** Closing the list is having read it. */
+  const close = () => {
+    setOpen(false);
+    const ids = notices.filter((n) => !n.read).map((n) => n.id);
+    if (ids.length > 0) markRead.mutate(ids);
+  };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          type="button"
-          aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
-          className="relative grid size-9 place-items-center rounded-full text-[color:var(--color-g-ink-2)] hover:text-[color:var(--color-g-ink)] hover:bg-[color:var(--color-g-canvas-2)] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-g-blue)]/40"
-        >
-          <Bell className="size-5" />
-          {unread > 0 && (
-            <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-[color:var(--color-g-red)] text-white text-[10px] font-semibold grid place-items-center ring-2 ring-white">
-              {unread > 99 ? "99+" : unread}
-            </span>
-          )}
-        </button>
-      </DialogTrigger>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Notifications</DialogTitle>
-          <DialogDescription>
-            {unread > 0 ? `${unread} unread` : "All caught up"}
-          </DialogDescription>
-        </DialogHeader>
-
-        {unreadIds.length > 0 && (
-          <button
-            type="button"
-            onClick={() => markRead.mutate(unreadIds)}
-            disabled={markRead.isPending}
-            className="self-start text-[12.5px] font-medium text-iri-blue hover:underline disabled:opacity-50"
-          >
-            Mark all read
-          </button>
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={unread > 0 ? `What is new, ${unread} unread` : "What is new"}
+        className={cn("relative grid size-9 place-items-center rounded-full hover:bg-bp-ground", FOCUS)}
+      >
+        <Bell className="size-5 text-bp-ink-2" aria-hidden />
+        {unread > 0 && (
+          <span className="absolute top-0 right-0 grid h-4 min-w-4 place-items-center rounded-full bg-bp-ink px-1 ring-2 ring-white">
+            <span className="text-[10px] leading-none font-semibold text-white">{unread > 99 ? "99+" : unread}</span>
+          </span>
         )}
+      </button>
 
-        <ul className="max-h-96 overflow-y-auto -mx-2 divide-y divide-paper-500">
-          {notifications.length === 0 && (
-            <li className="px-2 py-6 text-center text-sm text-ink-200">
-              No notifications yet.
-            </li>
+      <Panel open={open} onClose={close} title="What is new" note={unread > 0 ? `${unread} you have not seen` : "You have seen everything"}>
+        <div className="-mx-5 -my-5">
+          {notices.length === 0 ? (
+            <Empty>Nothing yet. New bookings and cancellations are listed here as they happen.</Empty>
+          ) : (
+            <Rows>
+              {notices.map((n) => {
+                const { title, note } = said(n);
+                const bookingId = n.booking ? String(n.data.booking_id ?? "") : "";
+                return (
+                  <Row
+                    key={n.id}
+                    lead={<span aria-hidden className={cn("size-2 flex-none rounded-full", n.read ? "bg-transparent" : "bg-bp-ink")} />}
+                    title={title}
+                    note={note}
+                    wrap
+                    metaNote={happened(n.ts)}
+                    muted={n.read}
+                    onOpen={bookingId ? () => { close(); onOpenBooking(bookingId); } : undefined}
+                  />
+                );
+              })}
+            </Rows>
           )}
-          {notifications.map((n) => (
-            <li key={n.id} className={cn("px-2 py-2.5", !n.read && "bg-paper-100")}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className={cn("text-[13px] text-ink-700", !n.read && "font-semibold")}>
-                  {n.title}
-                </span>
-                <span className="shrink-0 text-[11.5px] text-ink-200">
-                  {relativeFromSeconds(n.ts)}
-                </span>
-              </div>
-              <p className="mt-0.5 text-[12.5px] text-ink-200">{n.body}</p>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </Panel>
+    </>
   );
 }

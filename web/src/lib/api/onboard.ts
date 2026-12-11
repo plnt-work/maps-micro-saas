@@ -72,6 +72,8 @@ export interface OwnedTenant {
 export interface Me {
   email: string;
   tenants: OwnedTenant[];
+  /** This account runs the service: it may open every business. */
+  operator: boolean;
 }
 
 export function getMe(): Promise<Me> {
@@ -81,7 +83,7 @@ export function getMe(): Promise<Me> {
 /* ─── ownership verification ─────────────────────────────────────── */
 
 export interface VerifyStartResponse {
-  status: "pending" | "verified";
+  status: "pending" | "review" | "verified" | "declined";
   contact: string;
   sent: boolean;
   /** Present only when the server runs with PLNT_CLOUD_DEV_OTP=1 (local/demo). */
@@ -89,7 +91,8 @@ export interface VerifyStartResponse {
 }
 
 export interface VerifyConfirmResponse {
-  status: "verified";
+  /** "review": the address is confirmed and the claim waits to be checked. */
+  status: "review" | "verified" | "declined";
 }
 
 /** Email a one-time ownership code to `contactEmail`. Owner-gated (cookie). */
@@ -157,6 +160,8 @@ export interface CreateRequest {
   address: string;
   lat?: number;
   lng?: number;
+  /** The IANA time zone booking times are in ("Asia/Kolkata"). */
+  tz?: string;
 }
 
 export interface CreateResponse {

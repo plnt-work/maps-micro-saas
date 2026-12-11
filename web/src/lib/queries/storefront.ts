@@ -11,7 +11,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 
-import { getStorefront, type StorefrontResponse } from "../api/storefront";
+import { getSlots, getStorefront, type DaySlots, type StorefrontResponse } from "../api/storefront";
 
 const STALE = 60_000; // storefront changes rarely within a session
 
@@ -24,5 +24,20 @@ export function useStorefront(tenantId: string | null) {
     // Endpoint may 404 while it's being built — one retry, then fall back.
     retry: 1,
     refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * One day's bookable times. Never from memory: what is free changes with
+ * every booking anyone makes, so the times are fetched each time a screen or
+ * a day is opened.
+ */
+export function useSlots(tenantId: string, agent: string | undefined, date: string) {
+  return useQuery<DaySlots>({
+    queryKey: ["slots", tenantId, agent ?? "", date],
+    queryFn: ({ signal }) => getSlots(tenantId, date, agent, signal),
+    staleTime: 0,
+    gcTime: 0,
+    retry: 1,
   });
 }

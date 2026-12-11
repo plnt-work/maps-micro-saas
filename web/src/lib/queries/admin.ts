@@ -18,7 +18,7 @@ import {
 } from "@tanstack/react-query";
 
 import * as live from "../api/admin-v2";
-import type { OverviewResponse } from "../api/admin-v2";
+import type { OverviewResponse, StatsResponse } from "../api/admin-v2";
 
 /** Live transport for every admin resource. Centralized so the hooks below
  *  never reference individual client functions directly. */
@@ -38,6 +38,7 @@ const src = {
   notifications: live.listNotifications,
   markRead: live.markNotificationsRead,
   overview: live.getOverview,
+  stats: live.getStats,
 };
 
 const STALE = {
@@ -66,6 +67,17 @@ export function useOverview(tenantId: string | null) {
   });
 }
 
+export function useStats(tenantId: string | null) {
+  return useQuery<StatsResponse>({
+    queryKey: ["stats", tenantId],
+    queryFn: () => src.stats(tenantId!),
+    enabled: !!tenantId,
+    staleTime: STALE.med,
+    refetchInterval: POLL.med,
+    retry: false,
+  });
+}
+
 /* ─── Bookings ──────────────────────────────────────────────────── */
 
 interface BookingsFilters {
@@ -84,6 +96,26 @@ export function useBookings(tenantId: string | null, filters: BookingsFilters = 
     refetchInterval: POLL.fast,
   });
 }
+
+/** A change to one booking. Everything the dashboard shows about the business
+ *  can move with it (the lists, the overview, the numbers), so all of that
+ *  business's data is fetched again. */
+function useBookingChange<A>(tenantId: string | null, fn: (tenantId: string, arg: A) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (arg: A) => fn(tenantId!, arg),
+    onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[1] === tenantId }),
+  });
+}
+
+export const useAddBooking = (tenantId: string | null) =>
+  useBookingChange(tenantId, live.addBooking);
+export const useCancelBooking = (tenantId: string | null) =>
+  useBookingChange(tenantId, live.cancelBooking);
+export const useMoveBooking = (tenantId: string | null) =>
+  useBookingChange(tenantId, (tid, a: { bookingId: string; slot: string }) => live.moveBooking(tid, a.bookingId, a.slot));
+export const useMarkNoShow = (tenantId: string | null) =>
+  useBookingChange(tenantId, (tid, a: { bookingId: string; noShow: boolean }) => live.markNoShow(tid, a.bookingId, a.noShow));
 
 /* ─── Sessions ──────────────────────────────────────────────────── */
 
@@ -239,6 +271,46 @@ export function usePatchBusiness(tenantId: string | null) {
     onSuccess: (updated) => {
       qc.setQueryData(["business", tenantId], updated);
     },
+  });
+}
+
+export function useOwnPhotos(tenantId: string | null) {
+  return useQuery<live.OwnPhotos>({
+    queryKey: ["own-photos", tenantId],
+    queryFn: () => live.listOwnPhotos(tenantId!),
+    enabled: !!tenantId,
+  });
+}
+
+/** Add or remove one of the owner's photos. The page the customer sees is
+ *  fetched again, so the editor's preview shows the change. */
+function usePhotoChange<A>(tenantId: string | null, fn: (tenantId: string, arg: A) => Promise<live.OwnPhotos>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (arg: A) => fn(tenantId!, arg),
+    onSuccess: (photos) => {
+      qc.setQueryData(["own-photos", tenantId], photos);
+      void qc.invalidateQueries({ queryKey: ["storefront", tenantId] });
+    },
+  });
+}
+
+export const useAddOwnPhoto = (tenantId: string | null) => usePhotoChange(tenantId, live.addOwnPhoto);
+export const useRemoveOwnPhoto = (tenantId: string | null) => usePhotoChange(tenantId, live.removeOwnPhoto);
+
+export function usePeople(tenantId: string | null) {
+  return useQuery<live.People>({
+    queryKey: ["people", tenantId],
+    queryFn: () => live.getPeople(tenantId!),
+    enabled: !!tenantId,
+  });
+}
+
+export function useSetPeople(tenantId: string | null) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (emails: string[]) => live.putPeople(tenantId!, emails),
+    onSuccess: (people) => qc.setQueryData(["people", tenantId], people),
   });
 }
 

@@ -149,7 +149,6 @@ export function InstallStep({
                       schema={schema}
                       value={selected[a.slug]}
                       onChange={(cfg) => setConfig(a.slug, cfg)}
-                      tone="light"
                     />
                   </div>
                 )}

@@ -1,17 +1,14 @@
 /**
  * Admin REST client.
  *
- * Hits the same origin (Vite proxies /v1 → uvicorn). Open-default backend
- * (PLNT_CLOUD_REQUIRE_AUTH unset). When the backend is later gated, attach
- * VITE_ADMIN_TOKEN at build time.
+ * Hits the same origin (Vite proxies /v1 → uvicorn). These routes act on every
+ * business: the server answers them for a signed in operator only.
  */
 const BASE = "/v1/admin";
 
+/** Who is asking is carried by the sign in cookie, never by a token in the page. */
 function headers(): HeadersInit {
-  const h: Record<string, string> = { "Content-Type": "application/json" };
-  const token = import.meta.env.VITE_ADMIN_TOKEN as string | undefined;
-  if (token) h["Authorization"] = `Bearer ${token}`;
-  return h;
+  return { "Content-Type": "application/json" };
 }
 
 export interface TenantSummary {
@@ -86,4 +83,48 @@ export async function deleteTenant(tenantId: string): Promise<void> {
   if (!r.ok && r.status !== 404) {
     throw new Error(`deleteTenant ${r.status}: ${await r.text()}`);
   }
+}
+
+/* ─── claims: the operator's queue ──────────────────────────────── */
+
+/** A refused or failed admin call, with the status the server gave. */
+export class AdminError extends Error {
+  status: number;
+  constructor(status: number, what: string) {
+    super(`${what} ${status}`);
+    this.status = status;
+  }
+}
+
+/** A business whose claim is waiting for a person at the service to check it. */
+export interface Claim {
+  tenant_id: string;
+  name: string;
+  address: string;
+  /** The Google account that claimed it. */
+  owner_email: string;
+  /** The address they confirmed they can be reached at. */
+  contact: string;
+  /** Unix seconds. */
+  asked_at: number;
+  /** The business's Google listing, the thing to check the claim against.
+   *  Empty for a business that is not on Google Maps. */
+  maps_url: string;
+  /** Other businesses here that say they are the same place. */
+  same_place: string[];
+}
+
+export async function listClaims(): Promise<Claim[]> {
+  const r = await fetch(`${BASE}/claims`, { headers: headers() });
+  if (!r.ok) throw new AdminError(r.status, "listClaims");
+  return ((await r.json()) as { claims: Claim[] }).claims;
+}
+
+export async function decideClaim(tenantId: string, approve: boolean): Promise<void> {
+  const r = await fetch(`${BASE}/claims/${encodeURIComponent(tenantId)}`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ approve }),
+  });
+  if (!r.ok) throw new AdminError(r.status, "decideClaim");
 }

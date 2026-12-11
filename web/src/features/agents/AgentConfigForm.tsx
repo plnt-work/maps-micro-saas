@@ -1,241 +1,218 @@
 /**
- * AgentConfigForm — renders a catalog agent's `config_schema` as a real,
- * editable form (not a JSON blob). One component, two themes:
- *   - tone="light" for onboarding (paper canvas)
- *   - tone="dark"  for the console Agents drawer (coal canvas)
+ * AgentConfigForm: what an owner sets an agent up with, drawn from the
+ * agent's own description of its settings (`config_schema` in skill.toml).
  *
- * Field types (from the Phase-1 skill.toml contract):
- *   number       → numeric input
- *   text         → text input
- *   time-range   → per-weekday open/close pairs (open_hours)
- *   list         → add/remove list of objects, each field from `item[]`
- *                  (salon services [{name,duration_min}], stylists [{name,hours}])
+ * It is made of the page editor's controls, so setting up an agent reads like
+ * editing the page. One control per kind of field:
+ *   number    a count and what it counts ("90 minutes")
+ *   money     an amount typed in rupees, kept in paise
+ *   boolean   a switch
+ *   hours     a week: each day open or closed, from when to when
+ *   services  what is offered and how long each takes
+ *   stylists  who does the work, each with a week of their own
  *
- * Controlled: the parent owns `value` (the config object) and gets every
- * edit through `onChange`. `initFromSchema` seeds an empty config from the
- * schema defaults so install starts from sane values.
+ * Controlled: the parent owns `value` and gets every edit through `onChange`.
+ * A field of a kind this form does not know is left out, never shown as a
+ * raw text box.
  */
-import { useMemo } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, X } from "lucide-react";
 
 import { cn } from "@/lib/cn";
-import type {
-  ConfigField,
-  ConfigItemField,
-  ConfigSchema,
-} from "@/lib/api/admin-v2";
+import type { ConfigField, ConfigSchema } from "@/lib/api/admin-v2";
+import { Btn, FieldInput, IconBtn, INPUT, Labelled, Switch } from "@/features/page/editor/controls";
 
-const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
-type Weekday = (typeof WEEKDAYS)[number];
-type TimeRange = { open: string; close: string };
-type OpenHours = Partial<Record<Weekday, TimeRange[]>>;
 type ConfigValue = Record<string, unknown>;
 
-export type ConfigTone = "light" | "dark";
+const DAYS = [
+  ["mon", "Mon", "Monday"], ["tue", "Tue", "Tuesday"], ["wed", "Wed", "Wednesday"], ["thu", "Thu", "Thursday"],
+  ["fri", "Fri", "Friday"], ["sat", "Sat", "Saturday"], ["sun", "Sun", "Sunday"],
+] as const;
+
+/** One stretch of a day: ["11:00", "23:00"]. */
+type Span = [string, string];
+export type WeekHours = Record<string, Span[]>;
+interface Service { name: string; duration_min: number }
+interface Stylist { name: string; hours: WeekHours }
+
+const LABEL = "text-[13px] leading-[18px] font-medium";
+const HINT = "text-[13px] leading-[18px] text-bp-ink-2";
 
 interface Props {
   schema: ConfigSchema;
   value: ConfigValue;
   onChange: (next: ConfigValue) => void;
-  tone?: ConfigTone;
   className?: string;
 }
 
-export function AgentConfigForm({ schema, value, onChange, tone = "light", className }: Props) {
-  const fields = useMemo(() => Object.entries(schema), [schema]);
-  if (fields.length === 0) {
-    return (
-      <p className={cn("text-sm", tone === "dark" ? "text-coal-200" : "text-ink-200")}>
-        This agent has no configuration.
-      </p>
-    );
-  }
-
-  const set = (key: string, v: unknown) => onChange({ ...value, [key]: v });
-
+export function AgentConfigForm({ schema, value, onChange, className }: Props) {
   return (
-    <div className={cn("flex flex-col gap-4", className)}>
-      {fields.map(([key, field]) => (
-        <FieldRow key={key} label={field.label} tone={tone}>
-          <FieldControl
-            fieldKey={key}
-            field={field}
-            value={value[key]}
-            onChange={(v) => set(key, v)}
-            tone={tone}
-          />
-        </FieldRow>
+    <div className={cn("flex flex-col gap-5 font-page text-[15px] leading-5 text-bp-ink", className)}>
+      {Object.entries(schema).map(([key, field]) => (
+        <Field key={key} field={field} value={value[key]} onChange={(v) => onChange({ ...value, [key]: v })} />
       ))}
     </div>
   );
 }
 
-/* ─── layout ────────────────────────────────────────────────────── */
+function Field({ field, value, onChange }: { field: ConfigField; value: unknown; onChange: (v: unknown) => void }) {
+  switch (field.type) {
+    case "boolean":
+      return (
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex min-w-0 flex-col">
+            <span className="text-[15px] leading-5">{field.label}</span>
+            {field.hint && <span className={HINT}>{field.hint}</span>}
+          </span>
+          <Switch on={value === true} label={field.label} onChange={onChange} />
+        </div>
+      );
+    case "number":
+      return (
+        <Labelled label={field.label} hint={field.hint}>
+          <Amount value={Number(value) || 0} onChange={onChange} after={field.unit} />
+        </Labelled>
+      );
+    case "money":
+      return (
+        <Labelled label={field.label} hint={field.hint}>
+          <Amount value={(Number(value) || 0) / 100} onChange={(v) => onChange(Math.round(v * 100))} before="₹" />
+        </Labelled>
+      );
+    case "hours":
+      return (
+        <Group label={field.label} hint={field.hint}>
+          <Week value={week(value)} onChange={onChange} />
+        </Group>
+      );
+    case "services":
+      return (
+        <Group label={field.label} hint={field.hint}>
+          <Services value={Array.isArray(value) ? (value as Service[]) : []} onChange={onChange} />
+        </Group>
+      );
+    case "stylists":
+      return (
+        <Group label={field.label} hint={field.hint}>
+          <Stylists value={Array.isArray(value) ? (value as Stylist[]) : []} onChange={onChange} />
+        </Group>
+      );
+    default:
+      return null;
+  }
+}
 
-function FieldRow({
-  label,
-  tone,
-  children,
-}: {
-  label: string;
-  tone: ConfigTone;
-  children: React.ReactNode;
-}) {
+/** A field made of several controls: its label is a heading, not a <label>. */
+function Group({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <span
-        className={cn(
-          "text-xs font-medium uppercase tracking-wide",
-          tone === "dark" ? "text-coal-200" : "text-ink-200",
-        )}
-      >
-        {label}
+    <div className="flex flex-col gap-2" role="group" aria-label={label}>
+      <span className="flex flex-col">
+        <span className={LABEL}>{label}</span>
+        {hint && <span className={HINT}>{hint}</span>}
       </span>
       {children}
     </div>
   );
 }
 
-/* ─── shared input styling per tone ─────────────────────────────── */
-
-function inputCls(tone: ConfigTone, extra?: string) {
-  return cn(
-    "h-9 rounded-md border px-3 text-sm outline-none transition-colors",
-    tone === "dark"
-      ? "border-coal-500 bg-coal-700/60 text-coal-50 placeholder:text-coal-300 focus-visible:ring-2 focus-visible:ring-iri-blue/40"
-      : "border-paper-600 bg-white text-ink-700 placeholder:text-ink-100 focus-visible:border-iri-blue focus-visible:ring-2 focus-visible:ring-iri-blue/25",
-    extra,
+/** A whole number with what it counts beside it. */
+function Amount({
+  value, onChange, before, after, label,
+}: { value: number; onChange: (v: number) => void; before?: string; after?: string; label?: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      {before && <span className="text-[15px] leading-5 text-bp-ink-2">{before}</span>}
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        aria-label={label}
+        value={Number.isFinite(value) ? value : 0}
+        onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+        className={cn(INPUT, "h-11 w-24 flex-none tabular-nums")}
+      />
+      {after && <span className="text-[14px] leading-5 text-bp-ink-2">{after}</span>}
+    </span>
   );
 }
 
-/* ─── per-type controls ─────────────────────────────────────────── */
-
-function FieldControl({
-  fieldKey,
-  field,
-  value,
-  onChange,
-  tone,
-}: {
-  fieldKey: string;
-  field: ConfigField;
-  value: unknown;
-  onChange: (v: unknown) => void;
-  tone: ConfigTone;
-}) {
-  switch (field.type) {
-    case "number":
-      return (
-        <input
-          type="number"
-          aria-label={field.label}
-          className={inputCls(tone, "w-32")}
-          value={value === undefined || value === null ? "" : String(value)}
-          onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
-        />
-      );
-    case "boolean":
-      return (
-        <input
-          type="checkbox"
-          aria-label={field.label}
-          className="h-4 w-4 accent-iri-blue cursor-pointer"
-          checked={value === true}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-      );
-    case "time-range":
-      return <OpenHoursControl value={(value as OpenHours) ?? {}} onChange={onChange} tone={tone} />;
-    case "list":
-      return (
-        <ListControl
-          item={field.item ?? []}
-          value={Array.isArray(value) ? (value as ConfigValue[]) : []}
-          onChange={onChange}
-          tone={tone}
-          addLabel={field.label}
-        />
-      );
-    case "text":
-    default:
-      return (
-        <input
-          type="text"
-          aria-label={field.label}
-          className={inputCls(tone, "w-full")}
-          value={value === undefined || value === null ? "" : String(value)}
-          onChange={(e) => onChange(e.target.value)}
-          id={`cfg-${fieldKey}`}
-        />
-      );
-  }
+function week(value: unknown): WeekHours {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as WeekHours) : {};
 }
 
-/* ─── time-range (per weekday open/close) ───────────────────────── */
+/** The hours a day starts with when it is switched to open: the same as a day
+ *  that is already open, so a week is filled in with a few taps. */
+function likeTheOthers(value: WeekHours): Span {
+  const other = DAYS.map(([key]) => value[key]?.[0]).find(Boolean);
+  return other ? [other[0], other[1]] : ["09:00", "17:00"];
+}
 
-function OpenHoursControl({
-  value,
-  onChange,
-  tone,
-}: {
-  value: OpenHours;
-  onChange: (v: OpenHours) => void;
-  tone: ConfigTone;
-}) {
-  const toggle = (day: Weekday, on: boolean) => {
-    const next = { ...value };
-    if (on) next[day] = value[day]?.length ? value[day] : [{ open: "09:00", close: "17:00" }];
-    else delete next[day];
-    onChange(next);
-  };
-  const setRange = (day: Weekday, patch: Partial<TimeRange>) => {
-    const cur = value[day]?.[0] ?? { open: "09:00", close: "17:00" };
-    onChange({ ...value, [day]: [{ ...cur, ...patch }] });
-  };
+/** A second stretch for a day that shuts in the middle: it opens an hour
+ *  after the last one ends, for two hours, and stays inside the day. */
+function afterABreak(spans: Span[]): Span {
+  const [h, m] = spans[spans.length - 1][1].split(":").map(Number);
+  const at = (hour: number) => `${String(Math.min(hour, 23)).padStart(2, "0")}:${hour > 23 ? "59" : String(m).padStart(2, "0")}`;
+  return [at(h + 1), at(h + 3)];
+}
 
+/** A week of opening times: each day open or closed, from when to when. A day
+ *  that shuts in the middle (lunch, an afternoon break) has two stretches. */
+export function Week({ value, onChange }: { value: WeekHours; onChange: (v: WeekHours) => void }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      {WEEKDAYS.map((day) => {
-        const on = !!value[day]?.length;
-        const range = value[day]?.[0];
+    <div className="flex flex-col">
+      {DAYS.map(([key, short, full]) => {
+        const spans = value[key] ?? [];
+        const open = spans.length > 0;
+        const setSpan = (i: number, at: 0 | 1, time: string) =>
+          onChange({ ...value, [key]: spans.map((s, j) => (j === i ? (at === 0 ? [time, s[1]] : [s[0], time]) : s)) });
         return (
-          <div key={day} className="flex items-center gap-2">
-            <label
-              className={cn(
-                "flex w-20 items-center gap-1.5 text-[13px] capitalize",
-                tone === "dark" ? "text-coal-100" : "text-ink-700",
-              )}
-            >
-              <input
-                type="checkbox"
-                checked={on}
-                onChange={(e) => toggle(day, e.target.checked)}
-                aria-label={`Open on ${day}`}
-              />
-              {day}
-            </label>
-            {on && range ? (
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="time"
-                  aria-label={`${day} open`}
-                  className={inputCls(tone, "w-28")}
-                  value={range.open}
-                  onChange={(e) => setRange(day, { open: e.target.value })}
-                />
-                <span className={tone === "dark" ? "text-coal-300" : "text-ink-100"}>–</span>
-                <input
-                  type="time"
-                  aria-label={`${day} close`}
-                  className={inputCls(tone, "w-28")}
-                  value={range.close}
-                  onChange={(e) => setRange(day, { close: e.target.value })}
-                />
-              </div>
-            ) : (
-              <span className={cn("text-[13px]", tone === "dark" ? "text-coal-300" : "text-ink-100")}>
-                Closed
+          <div key={key} className="flex min-h-12 items-center gap-2 border-t border-bp-line first:border-t-0">
+            <span className="w-9 flex-none text-[15px] leading-5" title={full}>{short}</span>
+            <Switch
+              on={open}
+              label={`Open on ${full}`}
+              onChange={(on) => onChange({ ...value, [key]: on ? [likeTheOthers(value)] : [] })}
+            />
+            {open ? (
+              <span className="flex min-w-0 flex-1 flex-col gap-1 py-1">
+                {spans.map((s, i) => (
+                  <span key={i} className="flex items-center gap-1.5">
+                    <input
+                      type="time"
+                      aria-label={`${full}, from`}
+                      value={s[0]}
+                      onChange={(e) => setSpan(i, 0, e.target.value)}
+                      className={cn(INPUT, "h-10 min-w-0 flex-1 px-2 tabular-nums")}
+                    />
+                    <span className="flex-none text-[14px] leading-5 text-bp-ink-2">to</span>
+                    <input
+                      type="time"
+                      aria-label={`${full}, until`}
+                      value={s[1]}
+                      onChange={(e) => setSpan(i, 1, e.target.value)}
+                      className={cn(INPUT, "h-10 min-w-0 flex-1 px-2 tabular-nums")}
+                    />
+                    {i === 0 ? (
+                      <IconBtn
+                        label={`${full}: add a second opening time`}
+                        className={cn("size-10", spans.length > 1 && "invisible")}
+                        onClick={() => onChange({ ...value, [key]: [...spans, afterABreak(spans)] })}
+                      >
+                        <Plus className="size-[18px]" aria-hidden />
+                      </IconBtn>
+                    ) : (
+                      <IconBtn
+                        label={`${full}: remove this opening time`}
+                        className="size-10"
+                        onClick={() => onChange({ ...value, [key]: spans.filter((_, j) => j !== i) })}
+                      >
+                        <X className="size-[18px]" aria-hidden />
+                      </IconBtn>
+                    )}
+                  </span>
+                ))}
               </span>
+            ) : (
+              <span className="text-[15px] leading-5 text-bp-ink-2">Closed</span>
             )}
           </div>
         );
@@ -244,87 +221,75 @@ function OpenHoursControl({
   );
 }
 
-/* ─── list of objects ───────────────────────────────────────────── */
-
-function ListControl({
-  item,
-  value,
-  onChange,
-  tone,
-  addLabel,
-}: {
-  item: ConfigItemField[];
-  value: ConfigValue[];
-  onChange: (v: ConfigValue[]) => void;
-  tone: ConfigTone;
-  addLabel: string;
-}) {
-  const blank = (): ConfigValue =>
-    Object.fromEntries(item.map((f) => [f.key, f.type === "number" ? 0 : ""]));
-
-  const update = (i: number, key: string, v: unknown) => {
-    const next = value.slice();
-    next[i] = { ...next[i], [key]: v };
-    onChange(next);
-  };
-  const remove = (i: number) => onChange(value.filter((_, j) => j !== i));
-
+function Services({ value, onChange }: { value: Service[]; onChange: (v: Service[]) => void }) {
+  const set = (i: number, patch: Partial<Service>) => onChange(value.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   return (
-    <div className="flex flex-col gap-2">
-      {value.length === 0 && (
-        <p className={cn("text-[13px]", tone === "dark" ? "text-coal-300" : "text-ink-100")}>
-          None yet.
-        </p>
-      )}
-      {value.map((row, i) => (
-        <div
-          key={i}
-          className={cn(
-            "flex items-center gap-2 rounded-md border p-2",
-            tone === "dark" ? "border-coal-500 bg-coal-700/40" : "border-paper-600 bg-paper-200",
-          )}
-        >
-          {item.map((f) => (
-            <input
-              key={f.key}
-              type={f.type === "number" ? "number" : "text"}
-              aria-label={f.label}
-              placeholder={f.label}
-              className={inputCls(tone, f.type === "number" ? "w-24" : "flex-1")}
-              value={row[f.key] === undefined || row[f.key] === null ? "" : String(row[f.key])}
-              onChange={(e) =>
-                update(i, f.key, f.type === "number" ? Number(e.target.value) : e.target.value)
-              }
+    <div className="flex flex-col gap-2.5">
+      {value.map((s, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <FieldInput
+              spec={{ type: "text", label: "Service", max: 60 }}
+              value={s.name}
+              onChange={(v) => set(i, { name: String(v) })}
+              label={`Service ${i + 1}`}
+              placeholder="Haircut"
             />
-          ))}
-          <button
-            type="button"
-            onClick={() => remove(i)}
-            aria-label="Remove"
-            className={cn(
-              "grid size-8 shrink-0 place-items-center rounded-md",
-              tone === "dark"
-                ? "text-coal-200 hover:bg-coal-600 hover:text-rust"
-                : "text-ink-200 hover:bg-paper-300 hover:text-rust",
-            )}
-          >
-            <Trash2 className="size-3.5" />
-          </button>
+          </div>
+          <Amount value={s.duration_min} onChange={(v) => set(i, { duration_min: v })} after="min" label={`How long service ${i + 1} takes, in minutes`} />
+          <IconBtn label={`Remove service ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+            <X className="size-[18px]" aria-hidden />
+          </IconBtn>
         </div>
       ))}
-      <button
-        type="button"
-        onClick={() => onChange([...value, blank()])}
-        className={cn(
-          "inline-flex w-fit items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
-          tone === "dark"
-            ? "border-coal-500 text-coal-100 hover:bg-coal-600"
-            : "border-paper-600 text-ink-700 hover:bg-paper-200",
-        )}
-      >
-        <Plus className="size-3.5" />
-        Add {addLabel.replace(/s$/, "").toLowerCase()}
-      </button>
+      <Btn onClick={() => onChange([...value, { name: "", duration_min: 30 }])}>
+        <Plus className="size-[18px]" aria-hidden />
+        Add a service
+      </Btn>
+    </div>
+  );
+}
+
+/** "Works 6 days a week" */
+function daysOpen(hours: WeekHours): string {
+  const n = DAYS.filter(([key]) => (hours[key] ?? []).length > 0).length;
+  return n === 0 ? "No working days set" : n === 7 ? "Works every day" : `Works ${n} ${n === 1 ? "day" : "days"} a week`;
+}
+
+function Stylists({ value, onChange }: { value: Stylist[]; onChange: (v: Stylist[]) => void }) {
+  const set = (i: number, patch: Partial<Stylist>) => onChange(value.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  return (
+    <div className="flex flex-col gap-2.5">
+      {value.map((s, i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-[12px] border border-bp-line p-3">
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1">
+              <FieldInput
+                spec={{ type: "text", label: "Name", max: 60 }}
+                value={s.name}
+                onChange={(v) => set(i, { name: String(v) })}
+                label={`Name of person ${i + 1}`}
+                placeholder="Name"
+              />
+            </div>
+            <IconBtn label={`Remove ${s.name || `person ${i + 1}`}`} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+              <X className="size-[18px]" aria-hidden />
+            </IconBtn>
+          </div>
+          <details className="group">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-[10px] px-1 outline-none focus-visible:ring-2 focus-visible:ring-bp-ink [&::-webkit-details-marker]:hidden">
+              <span className="text-[14px] leading-5 text-bp-ink-2">{daysOpen(week(s.hours))}</span>
+              <span className="text-[14px] leading-5 font-medium group-open:hidden">Change hours</span>
+              <span className="hidden text-[14px] leading-5 font-medium group-open:inline">Done</span>
+            </summary>
+            <Week value={week(s.hours)} onChange={(hours) => set(i, { hours })} />
+          </details>
+        </div>
+      ))}
+      <Btn onClick={() => onChange([...value, { name: "", hours: value[0]?.hours ?? {} }])}>
+        <Plus className="size-[18px]" aria-hidden />
+        Add a person
+      </Btn>
     </div>
   );
 }

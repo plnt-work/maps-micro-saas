@@ -1,239 +1,113 @@
 /**
- * Conversations — sessions + transcripts.
+ * Chats: what customers asked your agents, and what they were told.
  *
- * Left: searchable session list (DataTable, dense, click-to-open).
- * Right (Drawer xl): full transcript with role-tinted bubbles and
- * action-card preview where present.
+ *   [A] Asha Kulkarni                         Today, 5:18 PM  >
+ *       Do you take walk-ins?
  *
- * URL param ?session=<sid> opens the drawer on mount so Overview's
- * "see this session" link works.
+ * A row opens the chat beside the list, read the way a messaging app shows
+ * it: the customer on the left, your agent on the right. ?session=<id> opens
+ * one directly; a customer's page links here that way.
  */
-import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { DataTable } from "@/components/ui/DataTable";
-import {
-  Drawer, DrawerBody, DrawerContent, DrawerHeader,
-} from "@/components/ui/Drawer";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Combobox, type ComboboxItem } from "@/components/ui/Combobox";
-import { MessageSquareText } from "lucide-react";
-
-import { useSessions, useTranscript, useUsers } from "@/lib/queries/admin";
-import { SessionStatusBadge } from "../badges";
-import PageHeader from "../PageHeader";
-import {
-  absoluteFromSeconds, relativeFromSeconds, truncate,
-} from "@/lib/format";
 import { cn } from "@/lib/cn";
+import type { TranscriptEntry } from "@/lib/api/admin-v2";
+import { useSessions, useTranscript } from "@/lib/queries/admin";
 
-import type { ColumnDef } from "@tanstack/react-table";
-import type { SessionRow, TranscriptEntry } from "@/lib/api/admin-v2";
+import PageHeader from "../PageHeader";
+import { Avatar, Empty, Loading, Panel, Problem, Row, Rows, Section } from "../parts";
+import { clock, count, happened, plain, who } from "../words";
 
-interface Props {
-  tenantId: string;
-}
-
-export default function ConversationsTab({ tenantId }: Props) {
-  const [userFilter, setUserFilter] = useState<string | null>(null);
+export default function ConversationsTab({ tenantId }: { tenantId: string }) {
   const [params, setParams] = useSearchParams();
-  // URL is the source of truth for "which session drawer is open",
-  // so Overview's ?session=<sid> deep-link works and back-button closes
-  // the drawer naturally.
-  const openSessionId = params.get("session");
-  const setOpenSessionId = (sid: string | null) => {
-    if (sid) params.set("session", sid); else params.delete("session");
+  const openId = params.get("session");
+  const setOpenId = (id: string | null) => {
+    if (id) params.set("session", id);
+    else params.delete("session");
     setParams(params, { replace: true });
   };
 
-  const { data, isLoading } = useSessions(tenantId, {
-    user_id: userFilter ?? undefined,
-    limit: 200,
-  });
-
-  const usersQ = useUsers(tenantId);
-  const userItems: ComboboxItem[] = useMemo(
-    () => (usersQ.data?.users ?? []).map((u) => ({
-      value: u.user_id,
-      label: u.user_id,
-      trailing: `${u.sessions} sessions`,
-    })),
-    [usersQ.data],
-  );
-
-  const columns: ColumnDef<SessionRow>[] = useMemo(
-    () => [
-      {
-        accessorKey: "session_id",
-        header: "Session",
-        cell: (info) => <span className="font-mono text-coal-50">{String(info.getValue())}</span>,
-        size: 130,
-      },
-      {
-        accessorKey: "user_id",
-        header: "User",
-        cell: (info) => <span>{String(info.getValue())}</span>,
-        size: 130,
-      },
-      {
-        accessorKey: "message_count",
-        header: "Msgs",
-        cell: (info) => <span className="font-mono text-coal-50">{Number(info.getValue())}</span>,
-        size: 70,
-      },
-      {
-        accessorKey: "last_message_at",
-        header: "Last activity",
-        cell: (info) => <span className="text-coal-200">{relativeFromSeconds(Number(info.getValue()))}</span>,
-        size: 160,
-      },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: (info) => <SessionStatusBadge status={info.getValue() as SessionRow["status"]} />,
-        size: 90,
-      },
-    ],
-    [],
-  );
-
-  const closeDrawer = () => setOpenSessionId(null);
+  const { data, isLoading, isError, refetch } = useSessions(tenantId, { limit: 200 });
+  const chats = data?.sessions ?? [];
+  const open = chats.find((c) => c.session_id === openId) ?? null;
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Conversations"
-        description="Every WebSocket session with full trace — including the hidden classify/resolve/availability steps."
-      />
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Chats" description="What customers asked your agents, and what they were told." />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Combobox
-          value={userFilter}
-          onChange={setUserFilter}
-          items={userItems}
-          placeholder="All users"
-          searchPlaceholder="Search users"
-          clearLabel="All users"
-          ariaLabel="Filter by user"
-        />
-        <div className="ml-auto text-[12px] text-[color:var(--color-g-ink-2)]">
-          {isLoading ? "loading…" : `${data?.sessions.length ?? 0} of ${data?.total ?? 0}`}
-        </div>
-      </div>
-
-      <DataTable
-        data={data?.sessions ?? []}
-        columns={columns}
-        loading={isLoading}
-        getRowId={(r) => r.session_id}
-        activeRowId={openSessionId}
-        onRowClick={(r) => setOpenSessionId(r.session_id)}
-        emptyState={
-          <EmptyState
-            icon={MessageSquareText}
-            title="No sessions"
-            description="Sessions appear here as soon as a user pings the WebSocket."
-          />
-        }
-      />
-
-      <Drawer open={!!openSessionId} onOpenChange={(open) => !open && closeDrawer()}>
-        {openSessionId && (
-          <TranscriptDrawer tenantId={tenantId} sessionId={openSessionId} />
+      <Section>
+        {isLoading ? (
+          <Loading />
+        ) : isError ? (
+          <Problem onRetry={() => void refetch()}>Your chats did not load.</Problem>
+        ) : chats.length === 0 ? (
+          <Empty>Nobody has written yet. When a customer asks a question on your page, the chat shows here.</Empty>
+        ) : (
+          <Rows>
+            {chats.map((c) => (
+              <Row
+                key={c.session_id}
+                lead={<Avatar name={c.name} email={c.email} />}
+                title={who(c.name, c.email)}
+                note={c.preview ? plain(c.preview) : count(c.message_count, "message")}
+                metaNote={happened(c.last_message_at)}
+                active={c.session_id === openId}
+                onOpen={() => setOpenId(c.session_id)}
+              />
+            ))}
+          </Rows>
         )}
-      </Drawer>
+      </Section>
+
+      <Panel
+        open={!!open}
+        onClose={() => setOpenId(null)}
+        lead={<Avatar name={open?.name} email={open?.email} />}
+        title={who(open?.name, open?.email)}
+        note={open ? `${count(open.message_count, "message")}, ${happened(open.started_at)}` : undefined}
+      >
+        {open && <Transcript tenantId={tenantId} sessionId={open.session_id} customer={who(open.name, open.email)} />}
+      </Panel>
     </div>
   );
 }
 
-function TranscriptDrawer({
-  tenantId,
-  sessionId,
-}: {
-  tenantId: string;
-  sessionId: string;
-}) {
-  const { data, isLoading } = useTranscript(tenantId, sessionId);
-  const entries = data?.transcript ?? [];
-  const first = entries[0];
-  const businessName = data?.business?.name ?? null;
-
+function Transcript({ tenantId, sessionId, customer }: { tenantId: string; sessionId: string; customer: string }) {
+  const { data, isLoading, isError, refetch } = useTranscript(tenantId, sessionId);
+  if (isLoading) return <div className="-mx-5"><Loading /></div>;
+  if (isError) return <div className="-mx-5"><Problem onRetry={() => void refetch()}>This chat did not load.</Problem></div>;
+  const said = data?.transcript ?? [];
+  if (said.length === 0) return <p className="m-0 text-[15px] leading-[22px] text-bp-ink-2">Nothing was said in this chat.</p>;
   return (
-    <DrawerContent size="xl">
-      <DrawerHeader
-        title={businessName ?? sessionId}
-        subtitle={
-          first
-            ? `${entries.length} message${entries.length === 1 ? "" : "s"} · started ${absoluteFromSeconds(first.ts)} · ${sessionId}`
-            : "Loading transcript…"
-        }
-      />
-      <DrawerBody>
-        {isLoading ? (
-          <div className="space-y-2">
-            <div className="h-3 w-32 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
-            <div className="h-3 w-3/4 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
-            <div className="h-3 w-1/2 rounded bg-[color:var(--color-g-canvas-2)] animate-pulse-soft" />
-          </div>
-        ) : entries.length === 0 ? (
-          <EmptyState
-            icon={MessageSquareText}
-            title="No transcript"
-            description="This session has no recorded turns yet."
-          />
-        ) : (
-          <ol className="space-y-3 text-[12.5px]">
-            {entries.map((e, i) => (
-              <TranscriptBubble key={i} entry={e} />
-            ))}
-          </ol>
-        )}
-      </DrawerBody>
-    </DrawerContent>
+    <ol className="m-0 flex list-none flex-col gap-3 p-0">
+      {said.map((line, i) => (
+        <Said key={i} line={line} customer={customer} />
+      ))}
+    </ol>
   );
 }
 
-/**
- * One conversation bubble. Roles:
- *   user   → right-aligned, blue-tinted (the customer)
- *   agent  → left-aligned, neutral card (the synthesizer's reply)
- *   system → centred faint italic status line
- * Any inline action payload (offer_slots / booking_confirmed / …) renders
- * as a compact chip under the agent bubble.
- */
-function TranscriptBubble({ entry }: { entry: TranscriptEntry }) {
-  if (entry.role === "system") {
-    return (
-      <li className="flex justify-center">
-        <span className="text-[11.5px] italic text-[color:var(--color-g-ink-2)]">{entry.text}</span>
-      </li>
-    );
+/** One thing said. The customer's words sit on the left in grey, the agent's
+ *  on the right in black, each signed with who said it and when. */
+function Said({ line, customer }: { line: TranscriptEntry; customer: string }) {
+  const time = clock(new Date(line.ts * 1000));
+  if (line.role !== "user" && line.role !== "agent") {
+    return <li className="self-center text-center text-[13px] leading-[18px] text-bp-ink-2">{plain(line.text)}</li>;
   }
-
-  const isUser = entry.role === "user";
-  const action = entry.action ?? null;
-
+  const theirs = line.role === "user";
   return (
-    <li className={cn("flex flex-col", isUser ? "items-end" : "items-start")}>
-      <div
+    <li className={cn("flex max-w-[86%] flex-col gap-1", theirs ? "items-start self-start" : "items-end self-end")}>
+      <span
         className={cn(
-          "max-w-[80%] rounded-lg px-3 py-2 whitespace-pre-wrap break-words",
-          isUser
-            ? "bg-[color:var(--color-g-blue-tint)] border border-[color:var(--color-g-blue)]/30 text-[color:var(--color-g-ink)]"
-            : "bg-[color:var(--color-g-canvas)] border border-[color:var(--color-g-line)] text-[color:var(--color-g-ink)]",
+          "rounded-[16px] px-3.5 py-2 text-[15px] leading-[22px] break-words whitespace-pre-wrap",
+          theirs ? "rounded-bl-[4px] bg-bp-fill" : "rounded-br-[4px] bg-bp-ink text-white",
         )}
       >
-        {entry.text}
-      </div>
-      {action && (
-        <div className="mt-1 max-w-[80%] rounded-md border border-[color:var(--color-g-blue)]/30 bg-[color:var(--color-g-blue-tint)] px-2 py-1 text-[11px] text-[color:var(--color-g-ink)]">
-          <span className="mr-1 text-[10.5px] uppercase tracking-wider text-[color:var(--color-g-blue)] font-medium">
-            {String((action as { kind?: unknown }).kind ?? "action")}
-          </span>
-          {truncate(JSON.stringify(action), 160)}
-        </div>
-      )}
-      <span className="mt-0.5 text-[10.5px] text-[color:var(--color-g-ink-2)]">{absoluteFromSeconds(entry.ts)}</span>
+        {plain(line.text)}
+      </span>
+      <span className="px-1 text-[12px] leading-4 text-bp-ink-2">
+        {theirs ? customer : "Your agent"}, {time}
+      </span>
     </li>
   );
 }

@@ -22,6 +22,7 @@ import { CalendarPlus, MapPin } from "lucide-react";
 
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
+import { calendarUrl } from "@/lib/format";
 
 import DisconnectSkeleton from "./DisconnectSkeleton";
 import DepositCard, { type DepositAction } from "./DepositCard";
@@ -29,7 +30,6 @@ import IdentityGate from "./IdentityGate";
 import type { Status, TimelineItem } from "./useWsChat";
 import type { Business } from "../places/types";
 import type { AgentDef } from "../agents/registry";
-import { metaFor } from "../places/verticals";
 
 export interface SearchMatch {
   place_id: string;
@@ -76,22 +76,6 @@ function slotLabel(iso: string): string {
     weekday: "short", month: "short", day: "numeric",
     hour: "numeric", minute: "2-digit",
   });
-}
-
-/** A Google Calendar "add event" URL for a confirmed booking (default 90-min). */
-function calendarUrl(title: string, iso: string, address: string, durMin = 90): string {
-  const start = new Date(iso);
-  if (Number.isNaN(start.getTime())) return "";
-  const end = new Date(start.getTime() + durMin * 60_000);
-  const z = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-  const p = new URLSearchParams({
-    action: "TEMPLATE",
-    text: title,
-    dates: `${z(start)}/${z(end)}`,
-    details: "Booked via plnt",
-    location: address || "",
-  });
-  return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }
 
 export default function ChatPanel({
@@ -182,8 +166,6 @@ export default function ChatPanel({
     if (send(text)) setDraft("");
   };
 
-  const accent = metaFor(business.vertical).color;
-
   return (
     <section className="flex flex-col flex-1 min-h-0 bg-white">
       <div
@@ -193,12 +175,7 @@ export default function ChatPanel({
         {turns.length === 0 && (
           <div className="px-1 space-y-2.5">
             <div className="text-sm text-ink-100">
-              Asking{" "}
-              <span className="font-medium" style={{ color: accent }}>
-                {agent.label}
-              </span>{" "}
-              about <span className="text-ink-500 font-medium">{business.display_name}</span>.
-              <div className="mt-1 text-[11px] text-ink-100">{agent.hint}</div>
+              Ask <span className="font-medium text-ink-700">{business.display_name}</span> a question.
             </div>
             {chips.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
@@ -396,7 +373,7 @@ export default function ChatPanel({
 
       <form
         onSubmit={submit}
-        className="m-3 flex items-center gap-2 rounded-pill border border-paper-600 bg-paper-100 px-3 py-2 transition-colors focus-within:border-iri-blue focus-within:shadow-[0_0_0_3px_rgba(26,115,232,0.18)]"
+        className="m-3 flex items-center gap-2 rounded-pill border border-paper-600 bg-paper-100 px-3 py-2 transition-colors focus-within:border-ink-700 focus-within:shadow-[0_0_0_3px_rgba(23,25,28,0.12)]"
       >
         <input
           ref={inputRef}

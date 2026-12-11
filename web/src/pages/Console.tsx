@@ -1,12 +1,12 @@
 /**
  * Console — operator dashboard, FE-Console-v2 shell.
  *
- * Two modes (slice 6):
- *   - merchant: a signed-in onboard session owning tenants clamps the
- *     console to those tenants and hides the picker/provisioning chrome.
- *   - internal: ?internal=true, or an admin token baked into the build —
- *     today's multi-tenant picker behavior, unchanged.
- * Signed out with neither → a plain panel linking to /onboard.
+ * Two modes:
+ *   - merchant: a signed in owner sees their own businesses and nothing else.
+ *   - operator: an account that runs the service picks from every business.
+ *     ?internal=true asks for the same view on a developer's own machine; it
+ *     grants nothing, the server decides whether to answer.
+ * Neither: a plain panel linking to /onboard.
  */
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -18,14 +18,12 @@ import ProvisionDialog from "../components/console/ProvisionDialog";
 import { deleteTenant, listTenants, type TenantSummary } from "../api/admin";
 import { useOnboardMe } from "../lib/queries/onboard";
 
-const ADMIN_TOKEN_SET = Boolean(import.meta.env.VITE_ADMIN_TOKEN);
-
 export default function Console() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
 
-  const internal = params.get("internal") === "true" || ADMIN_TOKEN_SET;
   const meQ = useOnboardMe();
+  const internal = params.get("internal") === "true" || !!meQ.data?.operator;
   const merchantTenants = useMemo(
     () => (!internal ? (meQ.data?.tenants ?? []) : []),
     [internal, meQ.data],
@@ -39,6 +37,7 @@ export default function Console() {
     staleTime: 30_000,
     refetchInterval: 60_000,
     enabled: internal,
+    retry: false,
   });
 
   const tenants: TenantSummary[] = useMemo(() => {
@@ -78,16 +77,14 @@ export default function Console() {
     },
   });
 
-  if (!internal && !merchantMode) {
+  // Asked for every business and refused: this visitor is not an operator.
+  if ((!internal && !merchantMode) || (internal && tenantsQ.isError)) {
     if (meQ.isLoading) return <ConsolePanel>Loading…</ConsolePanel>;
     return (
       <ConsolePanel>
-        <p>This console is scoped to your business.</p>
-        <Link
-          to="/onboard"
-          className="text-iri-blue underline underline-offset-2 hover:text-iri-blue/80"
-        >
-          Sign in and claim your business →
+        <p className="m-0">This is where a business runs its page and its bookings.</p>
+        <Link to="/onboard" className="text-bp-ink underline underline-offset-2">
+          Sign in and claim your business
         </Link>
       </ConsolePanel>
     );
@@ -120,10 +117,10 @@ export default function Console() {
 
 function ConsolePanel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="theme-console h-full grid grid-rows-[auto_1fr] bg-coal-700 text-coal-100">
-      <AppNav active="console" />
+    <div className="grid h-full grid-rows-[auto_1fr] bg-bp-ground font-page text-bp-ink">
+      <AppNav />
       <div className="grid place-items-center">
-        <div className="flex flex-col items-center gap-2 text-[13px]">{children}</div>
+        <div className="flex flex-col items-center gap-2 text-[14px] text-bp-ink-2">{children}</div>
       </div>
     </div>
   );

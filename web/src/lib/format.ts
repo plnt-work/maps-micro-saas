@@ -1,42 +1,19 @@
 /**
- * Small format helpers shared across the new Console tabs.
- * Unix-seconds in, formatted string out — no inline `new Date(t*1000)`
- * sprinkled through the JSX.
+ * Small format helpers shared across the app.
  */
-import { formatDistanceToNow, format as formatDate, isValid } from "date-fns";
 
-import { SAMPLE_BUSINESSES } from "@/features/places/sample-businesses";
-
-const BIZ_NAME: Record<string, string> = Object.fromEntries(
-  SAMPLE_BUSINESSES.map((b) => [b.place_id, b.display_name]),
-);
-
-export function businessNameOf(id: string | null | undefined): string {
-  if (!id) return "—";
-  return BIZ_NAME[id] ?? id;
-}
-
-export function relativeFromSeconds(ts: number | null | undefined): string {
-  if (!ts) return "—";
-  const d = new Date(ts * 1000);
-  if (!isValid(d)) return "—";
-  return formatDistanceToNow(d, { addSuffix: true });
-}
-
-export function absoluteFromSeconds(ts: number | null | undefined): string {
-  if (!ts) return "—";
-  const d = new Date(ts * 1000);
-  if (!isValid(d)) return "—";
-  return formatDate(d, "PP HH:mm");
-}
-
-export function slotFromIso(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (!isValid(d)) return iso || "—";
-  return formatDate(d, "EEE MMM d, h:mm a");
-}
-
-export function truncate(text: string, max = 64): string {
-  return text.length <= max ? text : text.slice(0, max - 1) + "…";
+/** A Google Calendar "add event" URL for a confirmed booking (default 90-min). */
+export function calendarUrl(title: string, iso: string, address: string, durMin = 90): string {
+  const start = new Date(iso);
+  if (Number.isNaN(start.getTime())) return "";
+  const end = new Date(start.getTime() + durMin * 60_000);
+  const z = (d: Date) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const p = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title,
+    dates: `${z(start)}/${z(end)}`,
+    details: "Booked via plnt",
+    location: address || "",
+  });
+  return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }

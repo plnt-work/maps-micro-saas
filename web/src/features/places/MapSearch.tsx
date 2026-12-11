@@ -23,7 +23,9 @@ interface Props {
   onVerticalChange: (v: Vertical | null) => void;
   resultCount: number;
   /** Google-Maps-style: centered + wider search when the map is full-bleed
-   *  (no business selected). Defaults to the compact top-left panel. */
+   *  (no business selected). Defaults to the compact top-left panel. On a
+   *  phone the compact panel is the search box alone: a picked business's
+   *  sheet covers the lower map, and the chips would cover the rest. */
   prominent?: boolean;
 }
 
@@ -68,13 +70,13 @@ export default function MapSearch({
         )}
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className={cn("flex flex-wrap gap-1.5", !prominent && "max-md:hidden")}>
         <Chip
           active={vertical === null}
           onClick={() => onVerticalChange(null)}
           label="All"
-          accent="#0E1116"
-          border="#0E1116"
+          accent="#17191C"
+          border="#17191C"
         />
         {VERTICALS.map((v) => (
           <Chip
@@ -82,13 +84,13 @@ export default function MapSearch({
             active={vertical === v.vertical}
             onClick={() => onVerticalChange(vertical === v.vertical ? null : v.vertical)}
             label={v.label}
-            accent={v.color}
-            border={v.border}
+            accent="#17191C"
+            border="#17191C"
           />
         ))}
       </div>
 
-      <div className="text-[11px] text-ink-100 px-0.5">
+      <div className={cn("text-[11px] text-ink-100 px-0.5", !prominent && "max-md:hidden")}>
         {resultCount} {resultCount === 1 ? "result" : "results"}
       </div>
     </div>

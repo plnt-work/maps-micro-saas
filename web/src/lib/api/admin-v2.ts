@@ -11,11 +11,9 @@
 const BASE = "/v1/admin";
 const MARKETPLACE = "/v1/marketplace";
 
+/** Who is asking is carried by the sign in cookie, never by a token in the page. */
 function headers(): HeadersInit {
-  const h: Record<string, string> = { "Content-Type": "application/json" };
-  const token = import.meta.env.VITE_ADMIN_TOKEN as string | undefined;
-  if (token) h["Authorization"] = `Bearer ${token}`;
-  return h;
+  return { "Content-Type": "application/json" };
 }
 
 /* ─── Overview (Merchant Home) ──────────────────────────────────── */
@@ -85,9 +83,57 @@ export async function getOverview(tenantId: string): Promise<OverviewResponse> {
   return r.json();
 }
 
+/* ─── Stats ─────────────────────────────────────────────────────── */
+
+/** Sums over one 7 day window. */
+export interface StatsWeek {
+  /** Times the business page was opened. */
+  views: number;
+  /** Times a button on the page was pressed. */
+  taps: number;
+  bookings: number;
+  chats: number;
+  customers: number;
+}
+
+export interface StatsUpcoming {
+  booking_id: string;
+  /** The business's local clock time, ISO without a zone. */
+  slot: string;
+  /** The customer's name, else their email, else empty. */
+  name: string;
+  /** What the booking is for, when the customer picked a service. */
+  service: string;
+  status: string;
+}
+
+/** GET /v1/admin/tenants/:tid/stats — the numbers the dashboard is drawn from.
+ *  `days` is oldest first and ends today; the three series line up with it. */
+export interface StatsResponse {
+  days: string[];
+  views: number[];
+  bookings: number[];
+  chats: number[];
+  this_week: StatsWeek;
+  last_week: StatsWeek;
+  /** What customers pressed on the page in the last 7 days, by button kind. */
+  taps: Record<"book" | "ask" | "call" | "directions" | "whatsapp" | "link", number>;
+  upcoming_total: number;
+  upcoming: StatsUpcoming[];
+  top_services: { name: string; count: number }[];
+}
+
+export async function getStats(tenantId: string): Promise<StatsResponse> {
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/stats`, { headers: headers() });
+  if (!r.ok) throw new Error(`getStats ${r.status}`);
+  return r.json();
+}
+
 /* ─── Bookings ──────────────────────────────────────────────────── */
 
-export type BookingStatus = "pending" | "confirmed" | "failed" | "cancelled";
+/** confirmed: it stands. pending_payment: waiting for its deposit. no_show:
+ *  the business recorded that the customer did not come. */
+export type BookingStatus = "pending" | "pending_payment" | "confirmed" | "failed" | "cancelled" | "no_show";
 
 export interface Booking {
   booking_id: string;
@@ -103,12 +149,80 @@ export interface Booking {
   party_size?: number | null;
   customer_name?: string | null;
   customer_email?: string | null;
+  /** Digits, with the plus the customer typed if any. */
+  customer_phone?: string | null;
   vertical?: string | null;
+  /** What the customer told the business with the booking: the service picked
+   *  and their answers to the questions on the page's Book button, one per line. */
+  notes?: string | null;
   /** No-show deposit — amount in minor units, its capture state, currency. */
   deposit_cents?: number | null;
   payment_status?: string | null;
   currency?: string | null;
 }
+
+/** A refused change, carrying the server's own sentence when it gave one. */
+export class RefusedError extends Error {
+  status: number;
+  /** The server's sentence, written to be read by the owner; empty when it gave none. */
+  detail: string;
+  constructor(status: number, detail: string) {
+    super(detail || `request failed (${status})`);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function refused(r: Response): Promise<never> {
+  const detail: unknown = (await r.json().catch(() => null))?.detail;
+  // A refusal the server wrote for the owner is a plain sentence. One of its
+  // own checks on a field arrives in a list, marked "Value error, "; any
+  // other entry in that list is written for a developer and is not shown.
+  const first = Array.isArray(detail) ? String((detail[0] as { msg?: unknown })?.msg ?? "") : "";
+  const said = typeof detail === "string" ? detail
+    : first.startsWith("Value error, ") ? `${first.slice(13, 14).toUpperCase()}${first.slice(14)}.`
+    : "";
+  throw new RefusedError(r.status, said);
+}
+
+async function change<T>(path: string, body?: unknown): Promise<T> {
+  const r = await fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: headers(),
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) return refused(r);
+  return r.json();
+}
+
+/** A booking the business takes itself: someone rang, or walked in. */
+export interface BookingAdd {
+  /** A free time, as the slots endpoint gave it. */
+  slot: string;
+  name: string;
+  phone?: string;
+  /** What it is for. */
+  service?: string;
+  note?: string;
+}
+
+const bookingPath = (tenantId: string, bookingId = "") =>
+  `/tenants/${encodeURIComponent(tenantId)}/bookings${bookingId && `/${encodeURIComponent(bookingId)}`}`;
+
+export const addBooking = (tenantId: string, body: BookingAdd) =>
+  change<Booking>(bookingPath(tenantId), body);
+
+/** Cancel as the business: a paid deposit goes back, and the customer is emailed. */
+export const cancelBooking = (tenantId: string, bookingId: string) =>
+  change<{ status: "cancelled"; refunded: boolean }>(`${bookingPath(tenantId, bookingId)}/cancel`);
+
+/** Move to another free time: the customer is emailed and their reminder set again. */
+export const moveBooking = (tenantId: string, bookingId: string, slot: string) =>
+  change<Booking>(`${bookingPath(tenantId, bookingId)}/move`, { slot });
+
+/** Record that the customer did not come, or take that back. */
+export const markNoShow = (tenantId: string, bookingId: string, noShow: boolean) =>
+  change<Booking>(`${bookingPath(tenantId, bookingId)}/no-show`, { no_show: noShow });
 
 export interface BookingsQuery {
   status?: BookingStatus;
@@ -147,8 +261,15 @@ export type SessionStatus = "active" | "idle" | "closed";
 export interface SessionRow {
   session_id: string;
   user_id: string;
+  /** The name and email this customer gave with a booking; empty for a
+   *  visitor who never booked. Shown through `who()`, never the user id. */
+  name: string;
+  email: string;
   business_id: string | null;
+  /** Things said by the customer and the agent, not the agent's working steps. */
   message_count: number;
+  /** The last thing the customer said. */
+  preview: string;
   /** Unix seconds. */
   last_message_at: number;
   started_at: number;
@@ -176,19 +297,14 @@ export async function listSessions(
 }
 
 /**
- * A single rendered turn. The Phase-1 transcript endpoint returns the
- * conversation as human-readable lines (not the raw step trace):
- *   { business: { name }, transcript: [{ role, text, ts }] }
- * `role` is one of user | agent | system (agent == the synthesizer's `say`).
- * `ts` is unix seconds. `action`, when present, is the inline card payload
- * (offer_slots / booking_confirmed / …) so the drawer can preview it.
+ * One thing said in a chat. `role` is user (the customer), agent (what the
+ * agent replied) or system (a status line). `ts` is unix seconds.
  */
 export interface TranscriptEntry {
   role: string;
   text: string;
   /** Unix seconds. */
   ts: number;
-  action?: Record<string, unknown> | null;
 }
 
 export interface TranscriptResponse {
@@ -210,17 +326,18 @@ export async function getTranscript(
 
 /* ─── Notifications ─────────────────────────────────────────────── */
 
-export type NotificationKind = "booking_confirmed" | "booking_compensated";
-
 export interface NotificationEntry {
   id: string;
   /** Unix seconds. */
   ts: number;
-  kind: NotificationKind;
+  /** booking_confirmed, booking_cancelled, booking_compensated, … */
+  kind: string;
   title: string;
   body: string;
   data: Record<string, unknown>;
   read: boolean;
+  /** Who booked and for when, for a notice about a booking that still exists. */
+  booking: { name: string; slot: string } | null;
 }
 
 export interface NotificationsResponse {
@@ -259,6 +376,10 @@ export async function markNotificationsRead(
 
 export interface UserSummary {
   user_id: string;
+  /** What they gave with a booking; empty for a visitor who never booked. */
+  name: string;
+  email: string;
+  phone: string;
   first_seen: number;
   last_seen: number;
   sessions: number;
@@ -280,6 +401,9 @@ export async function listUsers(tenantId: string): Promise<UsersResponse> {
 
 export interface UserDetail {
   user_id: string;
+  name: string;
+  email: string;
+  phone: string;
   bookings: Booking[];
   sessions: SessionRow[];
 }
@@ -296,40 +420,39 @@ export async function getUser(tenantId: string, userId: string): Promise<UserDet
 /* ─── Marketplace + installed agents ────────────────────────────── */
 
 /**
- * Config-schema field descriptors (JSON-Schema-ish, from each skill.toml).
- * The install/drawer forms render these into real inputs. Field types:
- *   - number / text          : scalar inputs
- *   - time-range             : per-weekday open_hours ({mon:[{open,close}],…})
- *   - list                   : list-of-objects, each object described by `item`
- * Unknown types degrade to a text input so an unrecognised field never
- * blocks the form.
+ * What an agent can be set up with, from its skill.toml. AgentConfigForm
+ * draws one control per field:
+ *   number   a count, with its `unit` ("minutes", "people")
+ *   money    an amount kept in minor units (paise), typed in rupees
+ *   boolean  on or off
+ *   hours    a week of opening times: {mon: [["11:00", "23:00"]], …}
+ *   services [{name, duration_min}]
+ *   stylists [{name, hours}] with `hours` shaped as above
  */
-export type ConfigFieldType = "number" | "text" | "time-range" | "list" | "boolean";
-
-export interface ConfigItemField {
-  key: string;
-  type: "number" | "text";
-  label: string;
-}
+export type ConfigFieldType = "number" | "money" | "boolean" | "hours" | "services" | "stylists";
 
 export interface ConfigField {
   type: ConfigFieldType;
+  /** In the owner's words. */
   label: string;
+  /** One line of help under the field. */
+  hint?: string;
+  /** What a number counts. */
+  unit?: string;
   default?: unknown;
-  /** For type "list": the shape of each object in the list. */
-  item?: ConfigItemField[];
 }
 
 export type ConfigSchema = Record<string, ConfigField>;
 
 export interface MarketplaceAgent {
   slug: string;
+  /** Name and one line on what it does, in the owner's words. */
   display_name: string;
   description: string;
   vertical: string;
   tools: string[];
   default_config: Record<string, unknown>;
-  /** Field→descriptor map rendered as the install/edit form (Phase 1). */
+  /** What the owner can set it up with. */
   config_schema?: ConfigSchema;
   /** Bundle version the catalog would install (semver). */
   version?: string;
@@ -431,6 +554,9 @@ export interface Business {
   lat: number | null;
   lng: number | null;
   category?: string | null;
+  /** What the category makes it: restaurant, clinic, salon, gym or shop;
+   *  empty when it says none of them. */
+  kind?: string;
   phone?: string | null;
   website?: string | null;
   summary?: string | null;
@@ -438,13 +564,23 @@ export interface Business {
   /** Structured Google hours ({weekday_descriptions, periods, open_now}); the
    *  merchant edits contact/summary here, hours stay as seeded for now. */
   hours?: Record<string, unknown> | null;
+  /** The week's opening hours as an owner edits them: day ("mon") to
+   *  [[from, until]], times as "HH:MM". A closed day is left out. */
+  open_hours?: Record<string, [string, string][]>;
+  /** The time zone booking times are in ("Asia/Kolkata"). */
+  tz?: string;
+  /** Days the business is closed and takes no bookings ("2026-12-25"). */
+  closed_dates?: string[];
   /** Go-live gate — false until the merchant publishes; only published
    *  tenants appear in public map discovery. */
   published?: boolean;
   /** The Google account that claimed the tenant (identity, NOT ownership proof). */
   owner_email?: string | null;
-  /** Ownership-proof gate — publishing is blocked until this is "verified". */
-  verification?: "verified" | "pending" | "unverified";
+  /** Where the claim stands. Customers see the page, and it can go on the
+   *  map, only once this is "verified": unverified, pending (a code was sent
+   *  to the contact address), review (waiting for the service to check the
+   *  claim), verified, or declined. */
+  verification?: "verified" | "review" | "pending" | "declined" | "unverified";
 }
 
 /** Merchant-editable business fields. lat/lng/address drive the map pin;
@@ -459,6 +595,64 @@ export interface BusinessPatch {
   website?: string;
   summary?: string;
   price_level?: string;
+  hours?: Record<string, unknown>;
+  open_hours?: Record<string, [string, string][]>;
+  closed_dates?: string[];
+}
+
+/** The photos an owner has added to their page. */
+export interface OwnPhotos {
+  photos: { name: string; url: string }[];
+  /** How many a page can hold. */
+  max: number;
+}
+
+const photosPath = (tenantId: string, name = "") =>
+  `${BASE}/tenants/${encodeURIComponent(tenantId)}/photos${name && `/${encodeURIComponent(name)}`}`;
+
+export async function listOwnPhotos(tenantId: string): Promise<OwnPhotos> {
+  const r = await fetch(photosPath(tenantId), { headers: headers() });
+  if (!r.ok) return refused(r);
+  return r.json();
+}
+
+export async function addOwnPhoto(tenantId: string, file: File): Promise<OwnPhotos> {
+  const form = new FormData();
+  form.append("file", file);
+  // No Content-Type header: the browser sets the multipart boundary.
+  const r = await fetch(photosPath(tenantId), { method: "POST", body: form });
+  if (!r.ok) return refused(r);
+  return r.json();
+}
+
+export async function removeOwnPhoto(tenantId: string, name: string): Promise<OwnPhotos> {
+  const r = await fetch(photosPath(tenantId, name), { method: "DELETE", headers: headers() });
+  if (!r.ok) return refused(r);
+  return r.json();
+}
+
+/** Who can sign in to run a business. */
+export interface People {
+  /** The Google account that claimed it. */
+  owner: string;
+  /** The addresses the owner has added. */
+  people: string[];
+  /** Whether the one asking may change the list: the owner, or an operator. */
+  can_change: boolean;
+}
+
+export async function getPeople(tenantId: string): Promise<People> {
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/people`, { headers: headers() });
+  if (!r.ok) return refused(r);
+  return r.json();
+}
+
+export async function putPeople(tenantId: string, emails: string[]): Promise<People> {
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/people`, {
+    method: "PUT", headers: headers(), body: JSON.stringify({ emails }),
+  });
+  if (!r.ok) return refused(r);
+  return r.json();
 }
 
 /** GET the tenant's business record. Falls back gracefully (the caller
@@ -481,7 +675,7 @@ export async function patchBusiness(
     `${BASE}/tenants/${encodeURIComponent(tenantId)}/business`,
     { method: "PATCH", headers: headers(), body: JSON.stringify(body) },
   );
-  if (!r.ok) throw new Error(`patchBusiness ${r.status}: ${await r.text()}`);
+  if (!r.ok) return refused(r);
   return r.json();
 }
 
@@ -548,13 +742,9 @@ export interface UploadedDoc {
 export async function uploadDoc(tenantId: string, file: File): Promise<UploadedDoc> {
   const form = new FormData();
   form.append("file", file);
-  // No Content-Type header — the browser sets the multipart boundary.
-  const h: Record<string, string> = {};
-  const token = import.meta.env.VITE_ADMIN_TOKEN as string | undefined;
-  if (token) h["Authorization"] = `Bearer ${token}`;
+  // No Content-Type header: the browser sets the multipart boundary.
   const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/docs`, {
     method: "POST",
-    headers: h,
     body: form,
   });
   if (!r.ok) {

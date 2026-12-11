@@ -10,10 +10,15 @@
  */
 import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
 import { GOOGLE_START_URL } from "@/lib/api/onboard";
+import { cn } from "@/lib/cn";
+import { say, useLang } from "@/features/page/lang";
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-bp-ink focus-visible:ring-offset-2";
+const SOLID = "flex h-11 items-center justify-center rounded-[10px] bg-bp-ink px-4 enabled:hover:bg-black disabled:opacity-45";
+const QUIET = "flex h-10 items-center rounded-[8px] px-1.5";
 
 export default function IdentityGate({
   onEmail,
@@ -25,6 +30,7 @@ export default function IdentityGate({
   /** When false the merchant's agent forbids guest checkout — Google only. */
   allowGuest?: boolean;
 }) {
+  const lang = useLang();
   const [email, setEmail] = useState("");
   const [guest, setGuest] = useState(false);
   const valid = EMAIL_RE.test(email.trim());
@@ -36,55 +42,42 @@ export default function IdentityGate({
   };
 
   return (
-    <div className="rounded-xl border border-paper-500/60 bg-white p-3.5 flex flex-col gap-3">
-      <div>
-        <div className="text-[13px] font-semibold text-ink-700">
-          Almost there — how should we send your confirmation?
-        </div>
-        <div className="text-[11.5px] text-ink-100 mt-0.5">
-          We'll email your booking confirmation and a reminder before your time.
-        </div>
+    <div className="flex flex-col gap-3 rounded-[12px] border border-bp-line bg-white p-3.5 font-page text-bp-ink">
+      <div className="flex flex-col gap-0.5">
+        <span className="text-[15px] leading-5 font-semibold">{say(lang, "whereToSend")}</span>
+        <span className="text-[13px] leading-[18px] text-bp-ink-2">{say(lang, "weEmail")}</span>
       </div>
 
-      <Button size="sm" onClick={google}>Continue with Google</Button>
+      <button type="button" onClick={google} className={cn(SOLID, FOCUS)}>
+        <span className="text-[15px] leading-5 font-semibold text-white">{say(lang, "withGoogle")}</span>
+      </button>
 
       {!allowGuest ? (
-        <button
-          type="button"
-          className="self-start text-[12px] text-ink-200 hover:text-ink-500"
-          onClick={onCancel}
-        >
-          Cancel
+        <button type="button" onClick={onCancel} className={cn(QUIET, FOCUS, "self-start")}>
+          <span className="text-[14px] leading-5 text-bp-ink-2">{say(lang, "cancel")}</span>
         </button>
       ) : !guest ? (
-        <button
-          type="button"
-          className="self-start text-[12px] text-ink-200 underline underline-offset-2 hover:text-ink-500"
-          onClick={() => setGuest(true)}
-        >
-          or continue as guest with email
+        <button type="button" onClick={() => setGuest(true)} className={cn(QUIET, FOCUS, "self-start")}>
+          <span className="text-[14px] leading-5 text-bp-ink-2 underline underline-offset-2">{say(lang, "asGuest")}</span>
         </button>
       ) : (
         <div className="flex flex-col gap-2">
           <input
             type="email"
             autoFocus
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && valid) onEmail(email.trim()); }}
             placeholder="you@email.com"
-            className="h-9 rounded-md border border-paper-600 bg-white px-3 text-[13px] text-ink-700 placeholder:text-ink-100 outline-none focus-visible:ring-2 focus-visible:ring-iri-blue/40"
+            className="h-11 rounded-[10px] border border-bp-edge bg-white px-3 outline-none placeholder:text-bp-ink-2/70 focus-visible:border-bp-ink focus-visible:ring-2 focus-visible:ring-bp-ink/15"
           />
           <div className="flex items-center gap-2">
-            <Button size="sm" disabled={!valid} onClick={() => onEmail(email.trim())}>
-              Confirm booking
-            </Button>
-            <button
-              type="button"
-              className="text-[12px] text-ink-200 hover:text-ink-500"
-              onClick={onCancel}
-            >
-              Cancel
+            <button type="button" disabled={!valid} onClick={() => onEmail(email.trim())} className={cn(SOLID, FOCUS)}>
+              <span className="text-[15px] leading-5 font-semibold text-white">{say(lang, "confirmBooking")}</span>
+            </button>
+            <button type="button" onClick={onCancel} className={cn(QUIET, FOCUS)}>
+              <span className="text-[14px] leading-5 text-bp-ink-2">{say(lang, "cancel")}</span>
             </button>
           </div>
         </div>

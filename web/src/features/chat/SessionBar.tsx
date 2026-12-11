@@ -11,7 +11,6 @@ import type { Status } from "./useWsChat";
 export type LocStatus = "idle" | "asking" | "granted" | "denied";
 
 interface Props {
-  tenantId: string;
   status: Status;
   locStatus: LocStatus;
   userLoc: { lat: number; lng: number } | null;
@@ -20,7 +19,6 @@ interface Props {
 }
 
 export default function SessionBar({
-  tenantId,
   status,
   locStatus,
   userLoc,
@@ -54,10 +52,6 @@ export default function SessionBar({
       >
         + new
       </button>
-      <span className="text-ink-100">·</span>
-      <span className="text-ink-100 truncate" title={tenantId}>
-        {tenantId}
-      </span>
     </div>
   );
 }

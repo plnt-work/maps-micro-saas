@@ -1,195 +1,204 @@
 /**
- * Users — end-user activity.
+ * Customers: the people who booked with you or asked a question.
  *
- * One row per user_id: first/last seen, session count, booking count.
- * Row click → Drawer with the user's bookings and sessions, plus
- * a "jump to conversations filtered to them" shortcut.
+ *   [A] Asha Kulkarni                              2 bookings  >
+ *       asha@example.com                           8 December
+ *
+ * A customer is shown by the name they gave with a booking, else their email.
+ * Someone who only asked a question and left neither is a visitor. A row
+ * opens their bookings and chats beside the list, with the ways to reach
+ * them; each booking and chat opens on its own page.
  */
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-import { DataTable } from "@/components/ui/DataTable";
 import {
-  Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader,
-} from "@/components/ui/Drawer";
-import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Users } from "lucide-react";
-
-import { useUsers, useUser, useDeleteUserData } from "@/lib/queries/admin";
-import { BookingStatusBadge, SessionStatusBadge } from "../badges";
-import PageHeader from "../PageHeader";
-import {
-  absoluteFromSeconds, businessNameOf, relativeFromSeconds, slotFromIso,
-} from "@/lib/format";
-
-import type { ColumnDef } from "@tanstack/react-table";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/AlertDialog";
 import type { UserSummary } from "@/lib/api/admin-v2";
+import { useDeleteUserData, useUser, useUsers } from "@/lib/queries/admin";
+import { Btn } from "@/features/page/editor/controls";
+
+import type { ConsoleTab } from "../ConsoleShell";
+import PageHeader from "../PageHeader";
+import { Avatar, Empty, LinkBtn, Loading, Panel, Problem, Row, Rows, Section } from "../parts";
+import { count, happened, phoneWords, plain, serviceOf, statusWord, whatsappHref, when, who } from "../words";
 
 interface Props {
   tenantId: string;
-  onJumpToConversations: () => void;
+  /** Open a booking or a chat on its own page. */
+  onNavigate: (tab: ConsoleTab, open?: Record<string, string>) => void;
 }
 
-export default function UsersTab({ tenantId, onJumpToConversations }: Props) {
-  const { data, isLoading } = useUsers(tenantId);
-  const [openUserId, setOpenUserId] = useState<string | null>(null);
-
-  const columns: ColumnDef<UserSummary>[] = useMemo(
-    () => [
-      {
-        accessorKey: "user_id",
-        header: "User",
-        cell: (info) => <span className="font-mono text-coal-50">{String(info.getValue())}</span>,
-      },
-      {
-        accessorKey: "sessions",
-        header: "Sessions",
-        cell: (info) => <span className="font-mono text-coal-50">{Number(info.getValue())}</span>,
-        size: 90,
-      },
-      {
-        accessorKey: "bookings",
-        header: "Bookings",
-        cell: (info) => <span className="font-mono text-coal-50">{Number(info.getValue())}</span>,
-        size: 90,
-      },
-      {
-        accessorKey: "first_seen",
-        header: "First seen",
-        cell: (info) => <span className="text-coal-200">{relativeFromSeconds(Number(info.getValue()))}</span>,
-      },
-      {
-        accessorKey: "last_seen",
-        header: "Last seen",
-        cell: (info) => <span className="text-coal-200">{relativeFromSeconds(Number(info.getValue()))}</span>,
-      },
-    ],
-    [],
-  );
+export default function UsersTab({ tenantId, onNavigate }: Props) {
+  const { data, isLoading, isError, refetch } = useUsers(tenantId);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const people = data?.users ?? [];
+  const open = people.find((u) => u.user_id === openId) ?? null;
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Users"
-        description="One row per stable user_id (web tab + later WhatsApp identity). Click to see their bookings + sessions."
-      />
+    <div className="flex flex-col gap-4">
+      <PageHeader title="Customers" description="The people who booked with you or asked a question." />
 
-      <DataTable
-        data={data?.users ?? []}
-        columns={columns}
-        loading={isLoading}
-        getRowId={(u) => u.user_id}
-        activeRowId={openUserId}
-        onRowClick={(u) => setOpenUserId(u.user_id)}
-        emptyState={
-          <EmptyState
-            icon={Users}
-            title="No users yet"
-            description="The first WebSocket connection registers a user_id here."
-          />
+      <Section>
+        {isLoading ? (
+          <Loading />
+        ) : isError ? (
+          <Problem onRetry={() => void refetch()}>Your customers did not load.</Problem>
+        ) : people.length === 0 ? (
+          <Empty>No customers yet. Everyone who books or asks a question on your page is listed here.</Empty>
+        ) : (
+          <Rows>
+            {people.map((u) => (
+              <Row
+                key={u.user_id}
+                lead={<Avatar name={u.name} email={u.email} />}
+                title={who(u.name, u.email)}
+                note={reach(u) ?? (!u.name && !u.email ? "Left no name" : undefined)}
+                meta={u.bookings > 0 ? count(u.bookings, "booking") : "Asked a question"}
+                metaNote={happened(u.last_seen)}
+                active={u.user_id === openId}
+                onOpen={() => setOpenId(u.user_id)}
+              />
+            ))}
+          </Rows>
+        )}
+      </Section>
+
+      <Panel
+        open={!!open}
+        onClose={() => setOpenId(null)}
+        lead={<Avatar name={open?.name} email={open?.email} />}
+        title={who(open?.name, open?.email)}
+        note={open ? reach(open) ?? `First here ${happened(open.first_seen)}` : undefined}
+        foot={
+          open && (open.phone || open.email) ? (
+            <>
+              {open.phone && (
+                <>
+                  <LinkBtn href={`tel:${open.phone}`}>Call</LinkBtn>
+                  <LinkBtn href={whatsappHref(open.phone)} external>WhatsApp</LinkBtn>
+                </>
+              )}
+              {open.email && <LinkBtn href={`mailto:${open.email}`}>Email</LinkBtn>}
+            </>
+          ) : undefined
         }
-      />
-
-      <Drawer open={!!openUserId} onOpenChange={(o) => !o && setOpenUserId(null)}>
-        {openUserId && (
-          <UserDrawer
+      >
+        {open && (
+          <Person
             tenantId={tenantId}
-            userId={openUserId}
-            onJumpToConversations={() => { setOpenUserId(null); onJumpToConversations(); }}
+            person={open}
+            onNavigate={onNavigate}
+            onGone={() => setOpenId(null)}
           />
         )}
-      </Drawer>
+      </Panel>
     </div>
   );
 }
 
-function UserDrawer({
-  tenantId,
-  userId,
-  onJumpToConversations,
-}: {
-  tenantId: string;
-  userId: string;
-  onJumpToConversations: () => void;
-}) {
-  const { data, isLoading, isError } = useUser(tenantId, userId);
+/** The line under a customer's name: how to reach them, when they are known
+ *  by name. (Someone known only by their email already has it as their name.) */
+function reach(u: UserSummary): string | undefined {
+  if (!u.name) return u.phone ? phoneWords(u.phone) : undefined;
+  return u.email || phoneWords(u.phone) || undefined;
+}
+
+const HEAD = "m-0 text-[13px] leading-[18px] font-medium tracking-normal";
+
+function Person({
+  tenantId, person, onNavigate, onGone,
+}: { tenantId: string; person: UserSummary; onNavigate: Props["onNavigate"]; onGone: () => void }) {
+  const { data, isLoading, isError, refetch } = useUser(tenantId, person.user_id);
   const erase = useDeleteUserData(tenantId);
+  const [confirm, setConfirm] = useState(false);
+  const name = who(person.name, person.email);
+
+  if (isLoading) return <div className="-mx-5"><Loading /></div>;
+  if (isError || !data) {
+    return <div className="-mx-5"><Problem onRetry={() => void refetch()}>This customer did not load.</Problem></div>;
+  }
 
   return (
-    <DrawerContent size="lg">
-      <DrawerHeader
-        title={userId}
-        subtitle={isLoading
-          ? "Loading…"
-          : `${data?.bookings.length ?? 0} bookings · ${data?.sessions.length ?? 0} sessions`}
-        badge={<Badge tone="info">end-user</Badge>}
-      />
-      <DrawerBody className="space-y-5">
-        <section>
-          <h3 className="text-[12px] uppercase tracking-wide text-coal-200 mb-2">Bookings</h3>
-          {isError ? (
-            <div className="text-[12px] text-coal-200">Couldn't load bookings.</div>
-          ) : !isLoading && data && data.bookings.length === 0 ? (
-            <div className="text-[12px] text-coal-200">No bookings yet.</div>
-          ) : (
-            <ul className="space-y-2">
-              {(data?.bookings ?? []).map((b) => (
-                <li key={b.booking_id} className="rounded-lg border border-[color:var(--color-g-line)] bg-white p-3 text-[12.5px] shadow-[var(--shadow-g-1)]">
-                  <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className="font-mono text-coal-50">{b.booking_id}</span>
-                    <BookingStatusBadge status={b.status} />
-                  </div>
-                  <div className="text-coal-50">{businessNameOf(b.business_id)}</div>
-                  <div className="text-coal-200">{slotFromIso(b.slot)} · {relativeFromSeconds(b.created_at)}</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section>
-          <h3 className="text-[12px] uppercase tracking-wide text-coal-200 mb-2">Sessions</h3>
-          {isError ? (
-            <div className="text-[12px] text-coal-200">Couldn't load sessions.</div>
-          ) : !isLoading && data && data.sessions.length === 0 ? (
-            <div className="text-[12px] text-coal-200">No sessions yet.</div>
-          ) : (
-            <ul className="space-y-2">
-              {(data?.sessions ?? []).map((s) => (
-                <li key={s.session_id} className="rounded-lg border border-[color:var(--color-g-line)] bg-white p-3 text-[12.5px] shadow-[var(--shadow-g-1)]">
-                  <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className="font-mono text-coal-50">{s.session_id}</span>
-                    <SessionStatusBadge status={s.status} />
-                  </div>
-                  <div className="text-coal-50">{businessNameOf(s.business_id)}</div>
-                  <div className="text-coal-200">
-                    {s.message_count} msgs · last {relativeFromSeconds(s.last_message_at)} · started {absoluteFromSeconds(s.started_at)}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </DrawerBody>
-      <DrawerFooter className="justify-between">
-        <Button variant="outline" size="sm" onClick={onJumpToConversations}>
-          View all conversations →
-        </Button>
-        {erase.isSuccess ? (
-          <Badge tone="ok">Data erased</Badge>
+    <>
+      <div className="flex flex-col gap-2">
+        <h3 className={HEAD}>Bookings</h3>
+        {data.bookings.length === 0 ? (
+          <p className="m-0 text-[15px] leading-[22px] text-bp-ink-2">Has not booked yet.</p>
         ) : (
-          <Button
-            variant="danger"
-            size="sm"
-            disabled={erase.isPending}
-            onClick={() => erase.mutate(userId)}
-            title="GDPR erasure — deletes this user's bookings + audit history"
-          >
-            {erase.isPending ? "Erasing…" : "Delete data (GDPR)"}
-          </Button>
+          <Section>
+            <Rows>
+              {data.bookings.map((b) => (
+                <Row
+                  key={b.booking_id}
+                  title={when(b.slot)}
+                  note={serviceOf(b.notes) || undefined}
+                  meta={b.status === "confirmed" ? undefined : statusWord(b.status)}
+                  muted={b.status !== "confirmed"}
+                  onOpen={() => onNavigate("reservations", { booking: b.booking_id })}
+                />
+              ))}
+            </Rows>
+          </Section>
         )}
-      </DrawerFooter>
-    </DrawerContent>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <h3 className={HEAD}>Chats</h3>
+        {data.sessions.length === 0 ? (
+          <p className="m-0 text-[15px] leading-[22px] text-bp-ink-2">Has not written to you.</p>
+        ) : (
+          <Section>
+            <Rows>
+              {data.sessions.map((c) => (
+                <Row
+                  key={c.session_id}
+                  title={c.preview ? plain(c.preview) : count(c.message_count, "message")}
+                  note={happened(c.last_message_at)}
+                  onOpen={() => onNavigate("conversations", { session: c.session_id })}
+                />
+              ))}
+            </Rows>
+          </Section>
+        )}
+      </div>
+
+      <Btn kind="danger" className="mt-2 self-start px-2" disabled={erase.isPending} onClick={() => setConfirm(true)}>
+        Delete everything about this customer
+      </Btn>
+      {erase.isError && (
+        <p role="alert" className="m-0 text-[14px] leading-5">That did not delete. Check your connection and try again.</p>
+      )}
+
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete everything about {name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Their bookings, including any still to come, and their chats are removed from your records.
+              They are not told. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirm(false);
+                erase.mutate(person.user_id, { onSuccess: onGone });
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

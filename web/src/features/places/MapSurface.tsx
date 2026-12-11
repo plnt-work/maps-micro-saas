@@ -2,9 +2,10 @@
  * MapSurface — the dominant left column of /atlas.
  *
  * Wraps @vis.gl/react-google-maps. One <AdvancedMarker> per visible
- * business; <Pin> is colored by vertical via features/places/verticals.ts.
- * The selected pin gets a soft 24px CSS accent ring layered behind it
- * inside the marker DOM so the highlight tracks with map pans/zooms.
+ * business, drawn as a small black tile with the business's first letter,
+ * its name beside it once the map is zoomed in far enough to have room.
+ * Black tiles read as "ours" against Google's own round, coloured place
+ * icons. The picked one is larger, with a white edge and a tail.
  *
  * Default Google Maps look is preserved (no disableDefaultUI, no paper
  * restyle). The `mapId` is read from VITE_GOOGLE_MAPS_VECTOR_MAP_ID with a
@@ -14,18 +15,22 @@
  * When VITE_GOOGLE_MAPS_KEY is unset we render a static fallback panel so
  * the page doesn't blow up in dev without the secret.
  */
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   APIProvider,
   Map,
   AdvancedMarker,
-  Pin,
   useMap,
 } from "@vis.gl/react-google-maps";
 
+import { cn } from "@/lib/cn";
+
 import type { Business } from "./types";
-import { metaFor } from "./verticals";
 import { COLABA_CENTER } from "./sample-businesses";
+
+/** From this zoom in, every pin carries its name; further out only the tiles
+ *  show, so a whole city of them does not turn into a wall of words. */
+const NAMES_FROM_ZOOM = 15;
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_KEY as string | undefined;
 // DEMO_MAP_ID is Google's documented dev fallback — an *invalid* id (the old
@@ -43,6 +48,10 @@ interface Props {
   /** Optional set of place_ids to render with a stronger accent ring.
    *  Used by SearchResultBanner to surface the agent's matches on the map. */
   highlightedPlaceIds?: Set<string>;
+  /** Share of the map's height (0 to 1) that a phone's bottom sheet covers
+   *  while a business is picked. Ignored at widths where the page sits
+   *  beside the map, not over it. */
+  coveredBottom?: number;
 }
 
 export default function MapSurface(props: Props) {
@@ -58,6 +67,8 @@ export default function MapSurface(props: Props) {
         mapId={MAP_ID}
         gestureHandling="greedy"
         clickableIcons={false}
+        // The map / satellite switch sits top left, where the search panel is.
+        mapTypeControl={false}
         // Default UI preserved per CLAUDE.md
         className="size-full"
       >
@@ -67,7 +78,7 @@ export default function MapSurface(props: Props) {
   );
 }
 
-function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceIds }: Props) {
+function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceIds, coveredBottom = 0 }: Props) {
   const map = useMap();
 
   // Watchdog for a silent vector-map init stall (observed: map div mounts at
@@ -96,7 +107,12 @@ function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceId
     const bounds = new google.maps.LatLngBounds();
     for (const b of businesses) bounds.extend({ lat: b.lat, lng: b.lng });
     if (userLoc) bounds.extend(userLoc);
-    map.fitBounds(bounds, 64);
+    // Keep clear of the search panel, so no pin starts out under it: it runs
+    // across the top on a phone and sits top left on a wider screen.
+    const phone = window.matchMedia("(max-width: 767px)").matches;
+    map.fitBounds(bounds, phone
+      ? { top: 190, right: 32, bottom: 32, left: 32 }
+      : { top: 64, right: 64, bottom: 64, left: 460 });
   }, [map, businesses, userLoc]);
 
   // Re-fit whenever the filtered set shrinks/grows so chip changes land
@@ -107,17 +123,29 @@ function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceId
     fitToBusinesses();
   }, [businesses.length, selectedId, fitToBusinesses]);
 
+  const [zoom, setZoom] = useState(15);
+  useEffect(() => {
+    if (!map) return;
+    const listener = map.addListener("zoom_changed", () => setZoom(map.getZoom() ?? 15));
+    return () => listener.remove();
+  }, [map]);
+
   // Pan to the selected pin without changing zoom.
   useEffect(() => {
     if (!map || !selectedId) return;
     const sel = businesses.find((b) => b.place_id === selectedId);
-    if (sel) map.panTo({ lat: sel.lat, lng: sel.lng });
-  }, [map, selectedId, businesses]);
+    if (!sel) return;
+    map.panTo({ lat: sel.lat, lng: sel.lng });
+    // Under a phone's sheet the centre of the map is hidden: shift the pin
+    // up into the middle of what still shows.
+    if (coveredBottom > 0 && window.matchMedia("(max-width: 767px)").matches) {
+      map.panBy(0, (map.getDiv().clientHeight * coveredBottom) / 2);
+    }
+  }, [map, selectedId, businesses, coveredBottom]);
 
   return (
     <>
       {businesses.map((b) => {
-        const meta = metaFor(b.vertical);
         const isSelected = b.place_id === selectedId;
         const isHighlighted = !isSelected && !!highlightedPlaceIds?.has(b.place_id);
         return (
@@ -128,33 +156,34 @@ function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceId
             onClick={() => onSelect(b.place_id)}
             zIndex={isSelected ? 1000 : isHighlighted ? 500 : undefined}
           >
-            <div className="relative grid place-items-center">
+            <div className="relative flex flex-col items-center font-page">
+              <span
+                className={cn(
+                  "grid place-items-center bg-bp-ink font-bold leading-none text-white",
+                  isSelected
+                    ? "size-[42px] rounded-[11px] border-[3px] border-white text-[19px] shadow-[0_4px_12px_rgba(23,25,28,0.35)]"
+                    : "size-7 rounded-[7px] text-[14px] shadow-[0_1px_3px_rgba(23,25,28,0.3)]",
+                  isHighlighted && "animate-pulse-soft ring-4 ring-bp-ink/25",
+                )}
+              >
+                {b.display_name.trim().charAt(0).toUpperCase()}
+              </span>
               {isSelected && (
-                <span
-                  aria-hidden
-                  className="absolute size-6 rounded-full"
-                  style={{
-                    background: `${meta.color}33`,
-                    boxShadow: `0 0 0 6px ${meta.color}1a`,
-                  }}
-                />
+                <span aria-hidden className="-mt-[7px] size-3 rotate-45 bg-white shadow-[2px_2px_3px_rgba(23,25,28,0.2)]" />
               )}
-              {isHighlighted && (
+              {/* Beside the tile, and out of the marker's own box, so the
+                  tile stays on the business's spot whatever the name's length. */}
+              {(isSelected || zoom >= NAMES_FROM_ZOOM) && (
                 <span
-                  aria-hidden
-                  className="absolute size-6 rounded-full animate-pulse-soft"
-                  style={{
-                    background: `${meta.color}26`,
-                    boxShadow: `0 0 0 4px ${meta.color}33`,
-                  }}
-                />
+                  className={cn(
+                    "absolute left-full ml-1.5 max-w-[180px] truncate text-[12px] leading-4 font-semibold text-bp-ink",
+                    "[text-shadow:0_0_3px_#fff,0_0_3px_#fff,0_0_3px_#fff]",
+                    isSelected ? "top-3" : "top-1.5",
+                  )}
+                >
+                  {b.display_name}
+                </span>
               )}
-              <Pin
-                background={meta.color}
-                borderColor={meta.border}
-                glyphColor={meta.glyph}
-                scale={isSelected ? 1.15 : isHighlighted ? 1.08 : 1.0}
-              />
             </div>
           </AdvancedMarker>
         );
@@ -166,8 +195,9 @@ function MapBody({ businesses, selectedId, onSelect, userLoc, highlightedPlaceId
             aria-label="Your location"
             className="relative grid place-items-center"
           >
-            <span className="absolute size-5 rounded-full bg-iri-blue/25" />
-            <span className="size-3 rounded-full bg-iri-blue ring-2 ring-white" />
+            {/* Blue is what "you are here" looks like on every map. */}
+            <span className="absolute size-5 rounded-full bg-[#1A73E8]/25" />
+            <span className="size-3 rounded-full bg-[#1A73E8] ring-2 ring-white" />
           </span>
         </AdvancedMarker>
       )}

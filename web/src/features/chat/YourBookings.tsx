@@ -2,6 +2,8 @@
  * YourBookings — the customer return loop. A header button (shown once the
  * customer has an email on file) that opens a dialog of their upcoming
  * bookings across every business, each cancellable (refunds the deposit).
+ * Which bookings are theirs is the server's call (this browser's guest cookie
+ * or a Google session); the email only decides whether the button shows.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -56,17 +58,17 @@ export default function YourBookings({ email }: { email: string | null }) {
         <DialogHeader>
           <DialogTitle>Your bookings</DialogTitle>
         </DialogHeader>
-        {open && <BookingsList email={email} />}
+        {open && <BookingsList />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function BookingsList({ email }: { email: string }) {
+function BookingsList() {
   const qc = useQueryClient();
   const q = useQuery({
-    queryKey: ["reservations", email],
-    queryFn: () => getReservations(email),
+    queryKey: ["reservations"],
+    queryFn: getReservations,
     staleTime: 10_000,
   });
 
@@ -90,8 +92,7 @@ function BookingsList({ email }: { email: string }) {
         <BookingRow
           key={`${r.tenant_id}:${r.booking_id}`}
           r={r}
-          email={email}
-          onChanged={() => qc.invalidateQueries({ queryKey: ["reservations", email] })}
+          onChanged={() => qc.invalidateQueries({ queryKey: ["reservations"] })}
         />
       ))}
     </ul>
@@ -100,15 +101,13 @@ function BookingsList({ email }: { email: string }) {
 
 function BookingRow({
   r,
-  email,
   onChanged,
 }: {
   r: Reservation;
-  email: string;
   onChanged: () => void;
 }) {
   const cancel = useMutation({
-    mutationFn: () => cancelReservation(r.tenant_id, r.booking_id, email),
+    mutationFn: () => cancelReservation(r.tenant_id, r.booking_id),
     onSuccess: onChanged,
   });
   const deposit = money(r.deposit_cents, r.currency);

@@ -8,6 +8,10 @@
  *   { event: "reply", seq, role, content }
  *   { event: "error", where, detail }
  *
+ * Besides chat text the client sends two JSON control frames: `set_contact`
+ * (the customer's email) and `book` (a booking made on the business page's
+ * form; a frame the server refuses comes back as an `error` event).
+ *
  * Timeline model: a single `items` array holding both user messages and
  * replies, each tagged with a local timestamp on insertion. Render in array
  * order — no merging logic needed at the component layer.
@@ -31,6 +35,21 @@ export type TimelineItem =
 
 export type Status = "idle" | "connecting" | "connected" | "closed" | "error";
 
+/** A booking made on the business page's form. */
+export interface BookRequest {
+  /** The picked time, as the slots endpoint gave it. */
+  slot: string;
+  /** The booking agent the times came from. */
+  agent: string;
+  name: string;
+  /** The number the business can ring the customer on. */
+  phone: string;
+  /** The service picked on the page, when one was. */
+  service?: string;
+  /** Answers to the questions the owner put on the Book button. */
+  answers: { label: string; answer: string }[];
+}
+
 interface Opts {
   tenantId: string;
   sessionId: string;
@@ -38,14 +57,16 @@ interface Opts {
   enabled?: boolean;
 }
 
-/** localStorage key for the cached timeline of one (tenant, session) pair. */
-function cacheKey(tenantId: string, sessionId: string): string {
-  return `atlas_timeline:${tenantId}:${sessionId}`;
+/** localStorage key for the cached timeline of one conversation. The user is
+ *  part of it because the workflow is: the same session under another user id
+ *  is a different conversation, and its replies restart at seq 1. */
+function cacheKey(tenantId: string, userId: string, sessionId: string): string {
+  return `atlas_timeline:${tenantId}:${userId}:${sessionId}`;
 }
 
-function readCache(tenantId: string, sessionId: string): TimelineItem[] {
+function readCache(tenantId: string, userId: string, sessionId: string): TimelineItem[] {
   try {
-    const raw = localStorage.getItem(cacheKey(tenantId, sessionId));
+    const raw = localStorage.getItem(cacheKey(tenantId, userId, sessionId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as TimelineItem[]) : [];
@@ -54,11 +75,11 @@ function readCache(tenantId: string, sessionId: string): TimelineItem[] {
   }
 }
 
-function writeCache(tenantId: string, sessionId: string, items: TimelineItem[]) {
+function writeCache(tenantId: string, userId: string, sessionId: string, items: TimelineItem[]) {
   try {
     // Bound at 300 items so the cache can't grow unbounded.
     const trimmed = items.slice(-300);
-    localStorage.setItem(cacheKey(tenantId, sessionId), JSON.stringify(trimmed));
+    localStorage.setItem(cacheKey(tenantId, userId, sessionId), JSON.stringify(trimmed));
   } catch {
     // localStorage full or disabled — non-fatal
   }
@@ -71,26 +92,26 @@ export function useWsChat({ tenantId, sessionId, userId, enabled = true }: Opts)
   const [workflowId, setWorkflowId] = useState<string | null>(null);
   // Hydrate from localStorage so a nav away + back shows the chat immediately
   // instead of a blank panel while the WS reconnects and replays.
-  const [items, setItems] = useState<TimelineItem[]>(() => readCache(tenantId, sessionId));
+  const [items, setItems] = useState<TimelineItem[]>(() => readCache(tenantId, userId, sessionId));
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
-  // Reset the timeline when the (tenant, session) changes — e.g. switching to a
+  // Reset the timeline when the (tenant, user, session) changes — e.g. switching to a
   // different business gives that business its own conversation, and returning
   // to one restores it from its cache. React's documented "reset state on key
   // change" pattern (during render, not an effect).
-  const convoKey = `${tenantId}:${sessionId}`;
+  const convoKey = `${tenantId}:${userId}:${sessionId}`;
   const [prevConvoKey, setPrevConvoKey] = useState(convoKey);
   if (convoKey !== prevConvoKey) {
     setPrevConvoKey(convoKey);
-    setItems(readCache(tenantId, sessionId));
+    setItems(readCache(tenantId, userId, sessionId));
   }
 
   // Save every change. Skipping the initial empty state because it would
   // overwrite a freshly-hydrated cache during render.
   useEffect(() => {
-    if (items.length > 0) writeCache(tenantId, sessionId, items);
-  }, [tenantId, sessionId, items]);
+    if (items.length > 0) writeCache(tenantId, userId, sessionId, items);
+  }, [tenantId, userId, sessionId, items]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -172,5 +193,15 @@ export function useWsChat({ tenantId, sessionId, userId, enabled = true }: Opts)
     return true;
   }, []);
 
-  return { status, workflowId, items, error, send, sendContact };
+  // Control frame: book a time picked on the page's form. Clears the last
+  // error first, so an error seen after this call is about this booking.
+  const sendBook = useCallback((req: BookRequest) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    setError(null);
+    ws.send(JSON.stringify({ type: "book", ...req }));
+    return true;
+  }, []);
+
+  return { status, workflowId, items, error, send, sendContact, sendBook };
 }
