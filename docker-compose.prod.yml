@@ -1,0 +1,116 @@
+# plnt-cloud on one server, for the public.
+#
+#   caddy     the only thing the internet reaches: HTTPS for SITE_DOMAIN, with
+#             a certificate it gets and renews by itself
+#   api       the API, which also serves the built web app
+#   worker    the Temporal worker (bookings, reminders)
+#   temporal  + postgres, its store
+#   backup    a copy of every business's data, once a day
+#
+# Run, from this folder, with the settings in .env.production (see
+# .env.production.example):
+#
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+#
+# Nothing here is open to the internet except ports 80 and 443 on caddy.
+# Build context is the umbrella folder, as in docker-compose.yml: ../plnt and
+# ./plnt-cloud must sit side by side.
+
+x-app: &app
+  build:
+    context: ..
+    dockerfile: plnt-cloud/Dockerfile
+    args:
+      VITE_GOOGLE_MAPS_KEY: ${VITE_GOOGLE_MAPS_KEY:-}
+  env_file: .env.production
+  environment: &app-env
+    TEMPORAL_ADDRESS: temporal:7233
+    PLNT_CLOUD_HOME: /data
+    PLNT_CLOUD_WEB_DIST: /srv/web
+    # One address for the web app and the API.
+    PLNT_CLOUD_PUBLIC_URL: https://${SITE_DOMAIN:?set SITE_DOMAIN}
+    CORS_ORIGINS: https://${SITE_DOMAIN}
+  volumes:
+    - data:/data
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: temporal
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  temporal:
+    image: temporalio/auto-setup:1.24.2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${POSTGRES_PASSWORD}
+      POSTGRES_SEEDS: postgres
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    depends_on:
+      - temporal
+    # Only caddy can reach this port, so the address it reports for the caller
+    # (X-Forwarded-For) is trusted: the rate limits count real visitors, not
+    # the proxy.
+    command: ["uvicorn", "surface.app:app", "--host", "0.0.0.0", "--port", "8080",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *app
+    depends_on:
+      - temporal
+    command: ["python", "-m", "workflows.worker"]
+
+  backup:
+    <<: *app
+    environment:
+      <<: *app-env
+      BACKUP_DIR: /backups
+    volumes:
+      - data:/data:ro
+      - ./backups:/backups
+    command: ["sh", "-c", "while true; do python scripts/backup.py; sleep 86400; done"]
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  data:
+  pg-data:
+  caddy-data:
+  caddy-config:

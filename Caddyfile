@@ -1,0 +1,6 @@
+# HTTPS for the site. Caddy gets the certificate for SITE_DOMAIN by itself and
+# renews it; the domain's DNS must already point at this server.
+{$SITE_DOMAIN} {
+	encode gzip
+	reverse_proxy api:8080
+}

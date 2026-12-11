@@ -80,7 +80,7 @@ Worker log lives at `/tmp/plnt-cloud-worker.log`. The runner emits structured JS
 
 `channels/web_ws.py:ws_handler` accepts a connection at `/v1/ws/{tenant_id}/{session_id}?user_id=X`. It:
 
-1. Calls `verify_tenant_key()` — open by default; gated by `PLNT_CLOUD_REQUIRE_AUTH=1`.
+1. Calls `verify_tenant_key()`: the business must exist (a chat never creates one); `PLNT_CLOUD_REQUIRE_AUTH=1` also demands its API key.
 2. Starts-or-attaches a `ConversationWorkflow` with a **deterministic workflow ID** `session:{tenant}:{user}:{session}`. Reconnects re-attach to the same workflow → replies replay via `replies_since(0)`. **But** stale state from a prior workflow ID will also resurface; the "+ new" button in the UI rotates `sessionStorage["atlas_session_id"]` to escape.
 3. Runs two coroutines: inbound forwards each WS frame to `handle.signal("user_message", text)`; outbound polls `handle.query("replies_since", last_seq)` every 250ms.
 
@@ -158,7 +158,7 @@ A turn that goes through the full chain (classify → resolve → check_availabi
 ## Env contracts
 
 - `plnt-cloud/.env` (gitignored): `PLNT_FORCE=cloud`, `PLNT_CLOUD_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `PLNT_CLOUD_API_KEY=...`, `PLNT_CLOUD_SMALL_MODEL=gemini-2.5-flash`, `PLNT_CLOUD_DEEP_MODEL=gemini-2.5-pro`. The worker reads these via `os.environ` — you **must** `set -a; . ./.env; set +a` before launching it (the dockerised worker does this in `scripts/worker-entrypoint.sh` after the file is bind-mounted at `/env/.env`; the bare-metal recipe does it inline). Optional: `CORS_ORIGINS` (comma-separated; defaults to the Vite dev origin) and `CLOUDFLARE_TUNNEL_TOKEN` (enables the `cloudflared` compose service).
-- `plnt-cloud/web/.env.local` (gitignored): `VITE_GOOGLE_MAPS_KEY`, `VITE_DEFAULT_TENANT=demo`, optional `VITE_ADMIN_TOKEN` when `PLNT_CLOUD_REQUIRE_AUTH=1`.
+- `plnt-cloud/web/.env.local` (gitignored): `VITE_GOOGLE_MAPS_KEY`, `VITE_DEFAULT_TENANT=demo`. The web carries no admin token: admin routes answer a signed in operator (`PLNT_CLOUD_OPERATORS`) or, on a developer's own machine, anyone when `PLNT_CLOUD_DEV_OPEN=1`.
 - Optional: `PLNT_CLOUD_STUB_ACTIVITY=1` swaps `run_microagent` for the deterministic stub in `workflows/stub_activities.py` (tests use this; lets you exercise the channel + workflow layer without Gemini).
 - Optional: `PLNT_CLOUD_PLACES_KEY` (falls back to `PLNT_CLOUD_API_KEY`) enables real Places Text Search; activities silently fall back to Gemini world-knowledge when disabled or 403'd.
 

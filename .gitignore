@@ -9,6 +9,7 @@ __pycache__/
 
 # Local data
 data/
+backups/
 *.db
 *.db-journal
 *.sqlite
@@ -24,5 +25,6 @@ data/
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.key
 *.pem
