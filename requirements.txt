@@ -1,0 +1,18 @@
+# What the server needs on a machine that installs from this file: a phone
+# running Homedroid (see .homedroid/README.md). The versions are the ones the
+# tests pass with.
+#
+# The plnt runtime is not on PyPI, so it comes from its repository, at the
+# commit the tests run against. Nothing named plnt is ever taken from PyPI.
+plnt @ git+https://github.com/plnt-work/plnt.git@80eb7331531b55afcaba0d8c142b0224b050e78a
+temporalio==1.37.0
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+websockets==17.4
+httpx==0.29.0
+pydantic==2.14.4
+pypdf==7.3.0
+python-multipart==0.0.34
+# Alpine (Homedroid's Linux) has no time zone files, and every business keeps
+# its bookings in its own zone (tenancy/clock.py).
+tzdata==2026.6
