@@ -44,17 +44,19 @@ def _activities():
             stub_tenant_business, stub_real_availability, stub_collect_deposit,
             stub_send_confirmation, stub_send_reminder,
         )
+        # These two have no model in them, so the stand-in mode runs the real ones.
+        from workflows.activities import create_booking, reminder_due
         return [stub_run_microagent, stub_notify_booking, stub_installed_agents,
                 stub_tenant_business, stub_real_availability, stub_collect_deposit,
-                stub_send_confirmation, stub_send_reminder]
+                stub_send_confirmation, stub_send_reminder, create_booking, reminder_due]
     from workflows.activities import (
         run_microagent, notify_booking, create_order, cancel_order,
         installed_agents, tenant_business, real_availability, collect_deposit,
-        send_confirmation, send_reminder,
+        send_confirmation, send_reminder, create_booking, reminder_due,
     )
     return [run_microagent, notify_booking, create_order, cancel_order,
             installed_agents, tenant_business, real_availability, collect_deposit,
-            send_confirmation, send_reminder]
+            send_confirmation, send_reminder, create_booking, reminder_due]
 
 
 async def main() -> None:
@@ -79,7 +81,7 @@ async def main() -> None:
         "openai", "sqlite3",
         "plnt", "workflows.activities", "workflows.bookings_store",
         "services", "services.places", "services.payments",
-        "tenancy", "tenancy.factory",
+        "tenancy", "tenancy.factory", "tenancy.clock", "zoneinfo",
         "memory", "memory.memori_adapter", "memory.preload",
         # MA-P1: agent loop + tool registry are activity-side; the sandbox
         # would otherwise re-validate their httpx/sqlite imports every
@@ -91,9 +93,9 @@ async def main() -> None:
         # MA-P4/P5: multi-service orders + real notify + provider fan-out.
         # Every module the activities layer touches must be here or the
         # sandbox rejects the imports at workflow activation time.
-        "services.orders_store", "services.catalogue", "services.doc_chunk",
+        "services.orders_store", "services.doc_chunk",
         "services.push_tokens", "services.expo_push",
-        "services.business_owners", "services.installed_agents",
+        "services.installed_agents",
         "providers", "providers.base", "providers.resy", "providers.registry",
         "providers.house_rules",
     )

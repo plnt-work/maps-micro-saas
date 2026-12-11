@@ -17,10 +17,14 @@ def tmp_home(tmp_path, monkeypatch):
     monkeypatch.setenv("PLNT_CLOUD_HOME", str(tmp_path))
     monkeypatch.setenv("PLNT_CLOUD_MEMORY_BACKEND", "stub")
 
+    from datetime import datetime, timezone
     from microagents import loader
-    from tenancy import factory as tf
+    from tenancy import clock, factory as tf
     for mod in (tf, loader):
         mod.clear_cache()
+    # The days these tests ask about are in August 2026; a time that has
+    # passed is not offered, so the clock is set before them.
+    monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2026, 8, 1, tzinfo=timezone.utc))
     yield tmp_path
     for mod in (tf, loader):
         mod.clear_cache()

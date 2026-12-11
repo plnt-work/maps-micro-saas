@@ -30,6 +30,14 @@ from providers.base import ProviderAdapter, ProviderCandidate, ProviderResult
 _DOW = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
+def slot_time(slot: Any) -> str:
+    """ISO time of a listed slot. Salon slots are {time, stylist} dicts;
+    restaurant slots are plain ISO strings."""
+    if isinstance(slot, dict):
+        return str(slot.get("time") or "")
+    return str(slot)
+
+
 class HouseRulesAdapter(ProviderAdapter):
     name = "house_rules"
 

@@ -83,6 +83,45 @@ def _send_resend_email(tenant_id: str, subject: str, body: str) -> bool:
     return True
 
 
+def business_letter(tenant_id: str, booking_id: str, did: str) -> tuple[str, str] | None:
+    """The email a business gets about one of its bookings, (subject, body):
+    who, when, how to reach them and what they said, as a person would write
+    it. `did` is what happened ("booked", "cancelled their booking"). None
+    when the booking is not in the ledger."""
+    from surface.web_shell import site_origin
+    from workflows.activities import _fmt_slot
+    from workflows.bookings_store import bookings_for
+
+    b = bookings_for(tenant_id).get(booking_id) if booking_id else None
+    if b is None:
+        return None
+    who = b.customer_name or b.customer_email or "A customer"
+    when = _fmt_slot(b.slot)
+    lines = [f"{who} {did} for {when}."]
+    if b.customer_phone:
+        lines.append(f"Phone: {b.customer_phone}")
+    if b.customer_email:
+        lines.append(f"Email: {b.customer_email}")
+    if b.notes:
+        lines.append(b.notes)
+    lines += ["", "See it on your dashboard:",
+              f"{site_origin()}/console?tenant={tenant_id}&tab=reservations&booking={booking_id}"]
+    return f"{who} {did}, {when}", "\n".join(lines)
+
+
+def tell_business(tenant_id: str, booking_id: str, did: str) -> bool:
+    """Email the business about a booking. Never raises: a letter that could
+    not be sent must not undo what it is about."""
+    letter = business_letter(tenant_id, booking_id, did)
+    if letter is None:
+        return False
+    try:
+        return _send_resend_email(tenant_id, *letter)
+    except Exception as e:  # noqa: BLE001
+        log.warning("email to the business failed for booking %s: %s", booking_id, e)
+        return False
+
+
 def _send_push(ctx: TenantContext, booking_id: str, kind: str, title: str, body: str) -> dict[str, Any]:
     from services.push_tokens import push_tokens_for
     from services.expo_push import send_expo_push
@@ -149,10 +188,15 @@ def _notify_send(
     if not created:
         return result
 
-    try:
-        result["email_sent"] = _send_resend_email(ctx.tenant_id, resolved_title, resolved_body)
-    except Exception as e:
-        log.warning("resend email failed for booking %s: %s", booking_id, e)
+    # A new booking is written to the business in a person's words. Anything
+    # else, and a booking that is not in the ledger, goes as it was given.
+    if kind == "booking_confirmed" and business_letter(ctx.tenant_id, booking_id, "booked"):
+        result["email_sent"] = tell_business(ctx.tenant_id, booking_id, "booked")
+    else:
+        try:
+            result["email_sent"] = _send_resend_email(ctx.tenant_id, resolved_title, resolved_body)
+        except Exception as e:
+            log.warning("resend email failed for booking %s: %s", booking_id, e)
 
     try:
         result.update(_send_push(ctx, booking_id, kind, resolved_title, resolved_body))

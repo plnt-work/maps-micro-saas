@@ -46,6 +46,7 @@ class SagaInput:
     party_size: int = 0
     customer_name: str = ""
     customer_email: str = ""
+    customer_phone: str = ""
     vertical: str = ""
     # Deposit / no-show protection — when > 0, a Stripe PaymentIntent is
     # created and the booking waits on the customer paying it.
@@ -55,6 +56,12 @@ class SagaInput:
     reminder_minutes: int = 0
     confirm_customer: bool = False
     business_name_for_email: str = ""
+    # What the customer told the business with the booking (the answers to the
+    # questions on the page's Book button).
+    notes: str = ""
+    # The booking came from the page's form, every field already known: step 1
+    # writes the ledger through the `create_booking` activity, with no model.
+    direct: bool = False
     # Test hook: when set, the notify activity raises so compensation runs.
     force_fail_step: str | None = None
     force_backend: str | None = None
@@ -91,7 +98,9 @@ def _booking_request(s: SagaInput) -> dict[str, Any]:
             "party_size": s.party_size,
             "customer_name": s.customer_name,
             "customer_email": s.customer_email,
+            "customer_phone": s.customer_phone,
             "vertical": s.vertical,
+            "notes": s.notes,
             # A deposit-required booking starts life pending_payment; the
             # collect_deposit step attaches the intent, settle confirms it.
             "status": "pending_payment" if s.deposit_cents > 0 else "confirmed",
@@ -152,13 +161,18 @@ async def run_booking_saga(s: SagaInput) -> SagaResult:
 
     # ─── step 1: create_booking ───
     create = await workflow.execute_activity(
-        "run_microagent",
+        "create_booking" if s.direct else "run_microagent",
         args=[_booking_request(s)],
         start_to_close_timeout=timedelta(seconds=20),
         retry_policy=retry,
     )
     booking_output = create.get("output", {}) or {}
     booking_id = str(booking_output.get("booking_id") or "")
+    if str(booking_output.get("status") or "") == "slot_full":
+        return SagaResult(
+            booking_id=None, status="failed",
+            note="that time has just been taken, please pick another",
+        )
     if not booking_id:
         return SagaResult(
             booking_id=None, status="failed",

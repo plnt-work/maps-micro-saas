@@ -36,7 +36,9 @@ _UPSERT_SCHEMA: dict[str, Any] = {
         "party_size": {"type": "integer", "description": "Number of people; 0 when unknown. Pass through from inputs."},
         "customer_name": {"type": "string", "description": "Customer name when known. Pass through from inputs."},
         "customer_email": {"type": "string", "description": "Customer email when known. Pass through from inputs."},
+        "customer_phone": {"type": "string", "description": "Customer phone number when known. Pass through from inputs."},
         "vertical": {"type": "string", "description": "Booking vertical (restaurant/salon/clinic). Pass through from inputs."},
+        "notes": {"type": "string", "description": "What the customer told the business with the booking. Pass through from inputs."},
     },
     "required": ["idempotency_key", "business_id", "slot"],
 }
@@ -52,29 +54,41 @@ def _bookings_upsert(
     party_size: int = 0,
     customer_name: str = "",
     customer_email: str = "",
+    customer_phone: str = "",
     vertical: str = "",
+    notes: str = "",
 ) -> dict[str, Any]:
     """Tool body. Returns {booking_id, status, was_new}.
 
     booking_id is `bk_<sha1(idempotency_key)[:12]>` — deterministic, so a
     retry hits the same row in the per-tenant BookingsStore.
+
+    A slot that already holds as many bookings as it can take is refused:
+    {"booking_id": "", "status": "slot_full"} and nothing is written.
     """
-    from workflows.bookings_store import bookings_for
+    from workflows.activities import slot_capacity
+    from workflows.bookings_store import SlotFull, bookings_for
     from workflows.saga_booking import deterministic_booking_id
 
     booking_id = deterministic_booking_id(idempotency_key)
     store = bookings_for(ctx.tenant_id)
-    bid, was_new = store.upsert_confirmed(
-        idempotency_key=idempotency_key,
-        booking_id=booking_id,
-        business_id=business_id,
-        slot=slot,
-        user_contact=user_contact,
-        party_size=(int(party_size) or None) if party_size else None,
-        customer_name=customer_name or None,
-        customer_email=customer_email or None,
-        vertical=vertical or None,
-    )
+    try:
+        bid, was_new = store.upsert_confirmed(
+            idempotency_key=idempotency_key,
+            booking_id=booking_id,
+            business_id=business_id,
+            slot=slot,
+            user_contact=user_contact,
+            party_size=(int(party_size) or None) if party_size else None,
+            customer_name=customer_name or None,
+            customer_email=customer_email or None,
+            customer_phone=customer_phone or None,
+            vertical=vertical or None,
+            notes=notes or None,
+            capacity=slot_capacity(ctx.tenant_id, slot),
+        )
+    except SlotFull:
+        return {"booking_id": "", "status": "slot_full", "was_new": False}
     return {
         "booking_id": bid,
         "status": "confirmed",

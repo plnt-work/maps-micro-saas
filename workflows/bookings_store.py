@@ -28,7 +28,7 @@ _SCHEMA = """
         business_id       TEXT NOT NULL,
         slot              TEXT NOT NULL,
         user_contact      TEXT,
-        status            TEXT NOT NULL,    -- confirmed | cancelled
+        status            TEXT NOT NULL,    -- confirmed | pending_payment | cancelled | no_show
         created_at        REAL NOT NULL,
         cancelled_at      REAL,
         cancel_reason     TEXT,
@@ -36,6 +36,7 @@ _SCHEMA = """
         party_size        INTEGER,
         customer_name     TEXT,
         customer_email    TEXT,
+        customer_phone    TEXT,
         notes             TEXT,
         vertical          TEXT,
         -- Deposit / no-show protection (Stripe).
@@ -66,7 +67,20 @@ _MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("reminder_minutes", "INTEGER"),
     ("confirm_customer", "INTEGER"),
     ("business_name", "TEXT"),
+    ("customer_phone", "TEXT"),
 )
+
+
+# A booking that is waiting for its deposit holds its slot for this long.
+# After that an abandoned payment stops blocking the slot for everyone else.
+HOLD_SECONDS = 15 * 60
+
+# Counts toward a slot's capacity: confirmed, or still inside its payment hold.
+_HOLDS_SLOT = "(status = 'confirmed' OR (status = 'pending_payment' AND created_at > ?))"
+
+
+class SlotFull(Exception):
+    """The slot already holds as many bookings as it can take."""
 
 
 @dataclass(frozen=True)
@@ -92,6 +106,7 @@ class Booking:
     reminder_minutes: int | None = None
     confirm_customer: int | None = None
     business_name: str | None = None
+    customer_phone: str | None = None
 
 
 class BookingsStore:
@@ -132,6 +147,7 @@ class BookingsStore:
         party_size: int | None = None,
         customer_name: str | None = None,
         customer_email: str | None = None,
+        customer_phone: str | None = None,
         notes: str | None = None,
         vertical: str | None = None,
         status: str = "confirmed",
@@ -139,10 +155,17 @@ class BookingsStore:
         currency: str | None = None,
         payment_intent_id: str | None = None,
         payment_status: str | None = None,
+        capacity: int | None = None,
     ) -> tuple[str, bool]:
         """Insert a booking, OR return the existing one if the idempotency_key
         was already seen. `status` defaults to 'confirmed'; a deposit flow
         inserts 'pending_payment' and settles it later via `set_payment`.
+
+        `capacity` is how many bookings this slot can take. When given, a slot
+        that already holds that many raises `SlotFull`. The count and the
+        insert happen under one lock, so two customers taking the last place
+        at the same moment cannot both get it. A retry of a booking that is
+        already in is never refused.
 
         Returns (booking_id, was_inserted).
         """
@@ -153,15 +176,22 @@ class BookingsStore:
             ).fetchone()
             if row:
                 return str(row["booking_id"]), False
+            if capacity is not None:
+                held = int(cx.execute(
+                    f"SELECT COUNT(*) AS n FROM bookings WHERE slot = ? AND {_HOLDS_SLOT}",
+                    (slot, time.time() - HOLD_SECONDS),
+                ).fetchone()["n"])
+                if held >= capacity:
+                    raise SlotFull(slot)
             cx.execute(
                 "INSERT INTO bookings "
                 "(booking_id, idempotency_key, business_id, slot, user_contact, status, "
                 " created_at, party_size, customer_name, customer_email, notes, vertical, "
-                " deposit_cents, currency, payment_intent_id, payment_status) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " deposit_cents, currency, payment_intent_id, payment_status, customer_phone) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (booking_id, idempotency_key, business_id, slot, user_contact, status,
                  time.time(), party_size, customer_name, customer_email, notes, vertical,
-                 deposit_cents, currency, payment_intent_id, payment_status),
+                 deposit_cents, currency, payment_intent_id, payment_status, customer_phone),
             )
             return booking_id, True
 
@@ -254,6 +284,52 @@ class BookingsStore:
             )
             return "cancelled"
 
+    # ------------------------------------------------------ the owner's changes
+
+    def move(self, booking_id: str, slot: str, *, capacity: int | None = None) -> str:
+        """Move a booking that still stands to another time. Returns:
+            'moved'        — it now holds `slot`
+            'not_standing' — it was cancelled, or never completed; not moved
+            'not_found'    — no such booking
+        `capacity` is how many bookings `slot` can take, checked under the same
+        lock as in `upsert_confirmed`; a full time raises `SlotFull`.
+        """
+        with self._lock, self._connect() as cx:
+            row = cx.execute(
+                "SELECT status, slot FROM bookings WHERE booking_id = ?", (booking_id,),
+            ).fetchone()
+            if not row:
+                return "not_found"
+            if str(row["status"]) not in ("confirmed", "pending_payment"):
+                return "not_standing"
+            if capacity is not None and str(row["slot"]) != slot:
+                held = int(cx.execute(
+                    f"SELECT COUNT(*) AS n FROM bookings WHERE slot = ? AND {_HOLDS_SLOT}",
+                    (slot, time.time() - HOLD_SECONDS),
+                ).fetchone()["n"])
+                if held >= capacity:
+                    raise SlotFull(slot)
+            cx.execute("UPDATE bookings SET slot = ? WHERE booking_id = ?", (slot, booking_id))
+            return "moved"
+
+    def mark_no_show(self, booking_id: str, no_show: bool) -> str:
+        """Record that the customer did not come, or take that back. Only a
+        confirmed booking can be marked, and only a no show unmarked. Returns
+        'updated', 'not_standing' or 'not_found'."""
+        was, now = ("confirmed", "no_show") if no_show else ("no_show", "confirmed")
+        with self._lock, self._connect() as cx:
+            row = cx.execute(
+                "SELECT status FROM bookings WHERE booking_id = ?", (booking_id,),
+            ).fetchone()
+            if not row:
+                return "not_found"
+            if str(row["status"]) == now:
+                return "updated"
+            if str(row["status"]) != was:
+                return "not_standing"
+            cx.execute("UPDATE bookings SET status = ? WHERE booking_id = ?", (now, booking_id))
+            return "updated"
+
     # ------------------------------------------------------ inspect
 
     def get(self, booking_id: str) -> Booking | None:
@@ -309,6 +385,16 @@ class BookingsStore:
             cur = cx.execute("DELETE FROM bookings WHERE user_contact = ?", (user_id,))
             return int(cur.rowcount or 0)
 
+    def held_on(self, date_iso: str) -> dict[str, int]:
+        """slot → how many bookings hold it, for one day (`YYYY-MM-DD`)."""
+        with self._lock, self._connect() as cx:
+            rows = cx.execute(
+                f"SELECT slot, COUNT(*) AS n FROM bookings WHERE slot LIKE ? AND {_HOLDS_SLOT} "
+                "GROUP BY slot",
+                (date_iso + "%", time.time() - HOLD_SECONDS),
+            ).fetchall()
+        return {str(r["slot"]): int(r["n"]) for r in rows}
+
     def count_by_status(self) -> dict[str, int]:
         with self._lock, self._connect() as cx:
             rows = cx.execute(
@@ -341,6 +427,7 @@ def _row_to_booking(r: sqlite3.Row) -> Booking:
         reminder_minutes=(int(r["reminder_minutes"]) if "reminder_minutes" in keys and r["reminder_minutes"] is not None else None),
         confirm_customer=(int(r["confirm_customer"]) if "confirm_customer" in keys and r["confirm_customer"] is not None else None),
         business_name=(str(r["business_name"]) if "business_name" in keys and r["business_name"] is not None else None),
+        customer_phone=(str(r["customer_phone"]) if "customer_phone" in keys and r["customer_phone"] is not None else None),
     )
 
 

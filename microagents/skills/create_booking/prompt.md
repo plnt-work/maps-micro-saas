@@ -34,4 +34,7 @@ output: `booking_id` and `status` come straight from the tool result.
 - Always call `bookings_upsert` — never bypass it. Inventing a booking_id
   breaks idempotency across Activity retries.
 - `status` is always `"confirmed"` when the tool succeeds.
+- If the tool returns `status: "slot_full"`, the time filled up before this
+  booking was written. Return `{"booking_id": "", "status": "slot_full"}`
+  exactly; never retry and never invent a booking_id.
 - If the tool returns `was_new: false`, append " (idempotent retry)" to `note`.

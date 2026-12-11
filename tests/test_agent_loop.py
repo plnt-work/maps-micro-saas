@@ -231,7 +231,7 @@ def test_bookings_upsert_tool_is_deterministic_and_idempotent(monkeypatch, tmp_p
     args = {
         "idempotency_key": "k1",
         "business_id": "biz",
-        "slot": "2026-06-22T19:00:00",
+        "slot": "2099-06-22T19:00:00",
         "user_contact": "u@example.com",
     }
     r1 = tool_registry.dispatch("bookings_upsert", ctx, args)
@@ -251,11 +251,11 @@ def test_bookings_cancel_tool_idempotent(monkeypatch, tmp_path):
     ctx = TenantContext("t-can", "u", "s")
     tool_registry.dispatch("bookings_upsert", ctx, {
         "idempotency_key": "k", "business_id": "b",
-        "slot": "2026-06-22T19:00:00", "user_contact": "u",
+        "slot": "2099-06-22T19:00:00", "user_contact": "u",
     })
     bid = tool_registry.dispatch("bookings_upsert", ctx, {
         "idempotency_key": "k", "business_id": "b",
-        "slot": "2026-06-22T19:00:00", "user_contact": "u",
+        "slot": "2099-06-22T19:00:00", "user_contact": "u",
     })["booking_id"]
 
     first = tool_registry.dispatch("bookings_cancel", ctx, {"booking_id": bid, "reason": "x"})

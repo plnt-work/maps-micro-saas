@@ -249,19 +249,27 @@ def _stub_compute(req_dict: dict[str, Any]) -> dict[str, Any]:
         if not idem:
             return {"role": role, "output": {},
                     "error": "create_booking requires idempotency_key"}
+        from workflows.activities import slot_capacity
+        from workflows.bookings_store import SlotFull
+
         booking_id = deterministic_booking_id(idem)
         store = bookings_for(tenant_id)
-        bid, was_new = store.upsert_confirmed(
-            idempotency_key=idem,
-            booking_id=booking_id,
-            business_id=str(inputs.get("business_id") or ""),
-            slot=str(inputs.get("slot") or ""),
-            user_contact=str(inputs.get("user_contact") or ""),
-            party_size=(int(inputs.get("party_size") or 0) or None),
-            customer_name=(str(inputs.get("customer_name") or "") or None),
-            customer_email=(str(inputs.get("customer_email") or "") or None),
-            vertical=(str(inputs.get("vertical") or "") or None),
-        )
+        slot = str(inputs.get("slot") or "")
+        try:
+            bid, was_new = store.upsert_confirmed(
+                idempotency_key=idem,
+                booking_id=booking_id,
+                business_id=str(inputs.get("business_id") or ""),
+                slot=slot,
+                user_contact=str(inputs.get("user_contact") or ""),
+                party_size=(int(inputs.get("party_size") or 0) or None),
+                customer_name=(str(inputs.get("customer_name") or "") or None),
+                customer_email=(str(inputs.get("customer_email") or "") or None),
+                vertical=(str(inputs.get("vertical") or "") or None),
+                capacity=slot_capacity(str(tenant_id), slot),
+            )
+        except SlotFull:
+            return {"role": role, "output": {"booking_id": "", "status": "slot_full"}, "steps": 1}
         return {
             "role": role,
             "output": {

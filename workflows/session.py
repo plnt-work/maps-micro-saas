@@ -25,6 +25,7 @@ from temporalio import workflow
 from temporalio.common import RetryPolicy
 
 with workflow.unsafe.imports_passed_through():
+    from providers.house_rules import slot_time as _slot_time
     from workflows.saga_booking import SagaInput, run_booking_saga
 
 
@@ -83,6 +84,13 @@ def _booking_agent(installed: list[str], preferred: str | None = None) -> str | 
     return None
 
 
+def local_date_iso(utc_now: Any, offset_minutes: int) -> str:
+    """The date on a clock `offset_minutes` ahead of UTC. At half past one in
+    the morning in India it is already tomorrow there, and still today in
+    UTC."""
+    return (utc_now + timedelta(minutes=offset_minutes)).date().isoformat()
+
+
 @dataclass
 class SessionInput:
     """Workflow start argument — identifies the tenant + user + session triple."""
@@ -97,6 +105,10 @@ class SessionInput:
     force_fail_step: str | None = None
     # Optional contact info attached to bookings created in this session.
     user_contact: str = ""
+    # How far the business's clock is ahead of UTC, in minutes, when the chat
+    # opened. "Today" in a conversation is the business's date, and a workflow
+    # cannot look a time zone up for itself.
+    tz_offset_minutes: int = 0
 
 
 @dataclass
@@ -150,6 +162,8 @@ class ConversationWorkflow:
         # Customer email captured at booking time (Google sign-in or guest).
         # Persisted on the booking so confirmations/reminders can reach them.
         self._customer_email: str = ""
+        # Bookings made on the page's form, waiting their turn (`book` signal).
+        self._bookings: list[dict[str, Any]] = []
 
     # ─────────────────────────────────────────────────── signals & queries
 
@@ -171,6 +185,17 @@ class ConversationWorkflow:
         them; overwrites any prior value for this session."""
         if isinstance(email, str) and "@" in email:
             self._customer_email = email.strip()
+
+    @workflow.signal
+    def book(self, req: dict[str, Any]) -> None:
+        """A booking made on the business page's form: {slot, agent, name,
+        phone, notes}. The customer picked the time there and answered the business's
+        questions, so there is no message for a model to read. It is logged as
+        a user line so a reconnecting client sees what was asked."""
+        if self._closed or not isinstance(req, dict) or not req.get("slot"):
+            return
+        self._push_reply("user", {"text": f"Book {_human_time(str(req['slot']))}"})
+        self._bookings.append(dict(req))
 
     @workflow.signal
     def close(self) -> None:
@@ -202,7 +227,7 @@ class ConversationWorkflow:
         while not self._closed:
             try:
                 await workflow.wait_condition(
-                    lambda: bool(self._inbox) or self._closed,
+                    lambda: bool(self._inbox) or bool(self._bookings) or self._closed,
                     timeout=timedelta(hours=24),
                 )
             except TimeoutError:
@@ -211,6 +236,9 @@ class ConversationWorkflow:
 
             if self._closed:
                 break
+            if self._bookings:
+                await self._handle_booking(self._bookings.pop(0))
+                continue
             if not self._inbox:
                 continue
 
@@ -220,11 +248,16 @@ class ConversationWorkflow:
 
     # ─────────────────────────────────────────────────── handler
 
+    def _today_iso(self) -> str:
+        """Today's date at the business."""
+        assert self._input is not None
+        return local_date_iso(workflow.now(), self._input.tz_offset_minutes)
+
     async def _handle_message(self, text: str) -> None:
         """Drive a single user turn: run upstream micro-agents, collect their
         outputs into a turn-trace, synthesize one user-facing reply."""
         assert self._input is not None
-        today_iso = workflow.now().date().isoformat()
+        today_iso = self._today_iso()
         trace: list[dict[str, Any]] = []
 
         # Strip the frontend's "[biz:<place_id> agent:<slug>]" storefront
@@ -277,6 +310,15 @@ class ConversationWorkflow:
             iso_present = bool(_ISO_DT_RE.search(text))
             if iso_present and chosen in self._pending["slots"]:
                 kind = "confirm"
+
+        # The model gave nothing back, so what the customer asked is unknown.
+        # Say so. Falling through would answer every message with the welcome
+        # line, which reads as if the message had been ignored. (A slot tap
+        # needs no classifier, so a confirm turn carries on.)
+        if cls.get("error") and not cls_out and kind != "confirm":
+            trace.append({"role": "system", "output": {"note": "agent unavailable"}})
+            self._finalize_say(_unavailable_say(claimed), None)
+            return
 
         # 2. Branch on intent kind, but keep collecting the trace.
         # Push interim status replies so the user sees progress before the
@@ -368,25 +410,73 @@ class ConversationWorkflow:
 
         slot_list = s_out.get("slots") or []
         if isinstance(slot_list, list) and slot_list:
+            self._pending = self._offer(best, slot_list, s_out, int(cls_out.get("party_size") or 0))
+
+    def _offer(
+        self, best: dict[str, Any], slot_list: list[Any], s_out: dict[str, Any], party_size: int,
+    ) -> dict[str, Any]:
+        """The pending offer for a business and its free slots: what a confirm
+        turn, or a booking from the page's form, hands to the saga."""
+        business_name = str(best.get("name") or "")
+        return {
             # Internal business_id used by the saga's idempotency key. Derived
             # from name+neighborhood so retries hit the same row.
-            biz_key = f"{business_name}|{best.get('neighborhood') or ''}".lower()
-            self._pending = {
-                "business_id": biz_key,
-                "business_name": business_name,
-                # Salon slots are {time, stylist} dicts; the pending offer
-                # tracks the ISO time so slot-pick matching still works.
-                "slots": [_slot_time(s) for s in slot_list],
-                "provider": provider_for_platform(str(best.get("platform") or "")),
-                # Fidelity carried to the booking so the merchant can prep.
-                "party_size": int(cls_out.get("party_size") or 0),
-                "vertical": _agent_vertical(_booking_agent(self._installed, self._selected_agent)),
-                # Deposit (paise/cents) configured on the booking agent; 0 = none.
-                "deposit_cents": int((s_out or {}).get("deposit_cents") or 0),
-                # Reminder + confirmation policy from the agent config.
-                "reminder_minutes": int((s_out or {}).get("reminder_minutes") or 0),
-                "confirm_customer": bool((s_out or {}).get("confirm_customer", False)),
-            }
+            "business_id": f"{business_name}|{best.get('neighborhood') or ''}".lower(),
+            "business_name": business_name,
+            # Salon slots are {time, stylist} dicts; the pending offer
+            # tracks the ISO time so slot-pick matching still works.
+            "slots": [_slot_time(s) for s in slot_list],
+            "provider": provider_for_platform(str(best.get("platform") or "")),
+            # Fidelity carried to the booking so the merchant can prep.
+            "party_size": party_size,
+            "vertical": _agent_vertical(_booking_agent(self._installed, self._selected_agent)),
+            # Deposit (paise/cents) configured on the booking agent; 0 = none.
+            "deposit_cents": int((s_out or {}).get("deposit_cents") or 0),
+            # Reminder + confirmation policy from the agent config.
+            "reminder_minutes": int((s_out or {}).get("reminder_minutes") or 0),
+            "confirm_customer": bool((s_out or {}).get("confirm_customer", False)),
+        }
+
+    async def _handle_booking(self, req: dict[str, Any]) -> None:
+        """Book the time picked on the page's form. No model is involved: the
+        time is checked against the day's free slots as they are now, then the
+        saga writes the booking directly. One reply comes back, carrying the
+        outcome (confirmed, a deposit to pay, or why it did not go through)."""
+        assert self._input is not None
+        slot = str(req.get("slot") or "")
+        self._installed = await self._fetch_installed()
+        slug = _booking_agent(self._installed, str(req.get("agent") or "") or self._selected_agent)
+        best = _business_as_best(await self._fetch_tenant_business())
+
+        def refuse(reason: str) -> None:
+            self._finalize_say(f"Booking didn't complete: {reason}.",
+                               {"kind": "booking_failed", "reason": reason})
+
+        if slug is None or best is None:
+            refuse("this business does not take bookings here yet")
+            return
+        self._selected_agent = slug
+        day = await workflow.execute_activity(
+            "real_availability",
+            args=[{"tenant_id": self._input.tenant_id, "slug": slug, "date": slot[:10],
+                   "today": self._today_iso()}],
+            start_to_close_timeout=timedelta(seconds=10),
+            retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3),
+        )
+        free = [_slot_time(s) for s in (day.get("slots") or [])] if isinstance(day, dict) else []
+        if slot not in free:
+            refuse("that time has just been taken, please pick another")
+            return
+        self._pending = self._offer(best, [slot], day, 0)
+        trace: list[dict[str, Any]] = []
+        if await self._handle_confirm_with_trace(
+            trace, slot, direct=True,
+            notes=str(req.get("notes") or ""), customer_name=str(req.get("name") or ""),
+            customer_phone=str(req.get("phone") or ""),
+        ):
+            return  # a deposit is due; that turn carried its own reply
+        say, action = _fallback_reply(trace, self._pending, str(best.get("name") or ""))
+        self._finalize_say(say, action)
 
     async def _discover_business(
         self, text: str, cls_out: dict[str, Any],
@@ -456,10 +546,15 @@ class ConversationWorkflow:
         else:
             trace.append({"role": "system", "output": {"note": "no pending offer"}})
 
-    async def _handle_confirm_with_trace(self, trace: list[dict[str, Any]], text: str) -> bool:
+    async def _handle_confirm_with_trace(
+        self, trace: list[dict[str, Any]], text: str, *,
+        direct: bool = False, notes: str = "", customer_name: str = "", customer_phone: str = "",
+    ) -> bool:
         """Run the booking saga for a confirm turn. Returns True when it
         finalized its own user-facing say (deposit path) so the caller skips
-        the LLM synthesizer; False lets the synth speak (confirmed / failed)."""
+        the LLM synthesizer; False lets the synth speak (confirmed / failed).
+        `direct`, `notes`, `customer_name` and `customer_phone` come with a
+        booking made on the page's form (see `_handle_booking`)."""
         assert self._input is not None
         if not self._pending or not self._pending.get("slots"):
             trace.append({"role": "system", "output": {"note": "no pending offer"}})
@@ -486,6 +581,10 @@ class ConversationWorkflow:
             reminder_minutes=int(self._pending.get("reminder_minutes") or 0),
             confirm_customer=bool(self._pending.get("confirm_customer", False)),
             business_name_for_email=str(self._pending.get("business_name") or ""),
+            notes=notes,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            direct=direct,
             force_fail_step=self._force_fail_step,
             force_backend=self._input.force_backend,
         )
@@ -541,6 +640,7 @@ class ConversationWorkflow:
         business_name = str((claimed or {}).get("name") or "")
         # On synthesizer failure, fall back to a hand-shaped reply so the
         # user always sees SOMETHING.
+        failed = False
         try:
             synth = await self._call_agent(
                 synth_role,
@@ -558,12 +658,17 @@ class ConversationWorkflow:
             s_out = synth.get("output", {}) or {}
             say = str(s_out.get("say") or "").strip()
             action = s_out.get("action")
+            failed = bool(synth.get("error"))
         except Exception:  # noqa: BLE001 — never let synth break the turn
             say = ""
             action = None
+            failed = True
 
         if not say:
-            say, action = _fallback_reply(trace, self._pending, business_name)
+            say, action = _fallback_reply(
+                trace, self._pending, business_name,
+                unavailable=_unavailable_say(claimed or {}) if failed else "",
+            )
         elif action is None and self._pending and self._pending.get("slots") and any(
             t.get("role") == "check_availability" and (t.get("output") or {}).get("slots")
             for t in trace
@@ -733,15 +838,28 @@ class ConversationWorkflow:
         self._replies.append(Reply(seq=self._reply_seq, role=role, content=content))
 
 
+def _unavailable_say(claimed: dict[str, Any]) -> str:
+    """What the customer is told when the model cannot answer: the truth, and
+    a way forward when the business has a phone number."""
+    say = "Sorry, I can't answer right now. Please try again in a few minutes"
+    phone = str(claimed.get("phone") or "")
+    if phone:
+        return f"{say}, or call {claimed.get('name') or 'the business'} on {phone}."
+    return say + "."
+
+
 def _fallback_reply(
     trace: list[dict[str, Any]], pending: dict[str, Any] | None,
     business_name: str = "",
+    unavailable: str = "",
 ) -> tuple[str, dict[str, Any] | None]:
     """Last-resort reply when the synthesizer doesn't produce a valid output.
 
     Scans the trace for the dominant signal and emits a hand-shaped say+action.
     This keeps the UX from ever showing a blank turn. On a claimed storefront
     the smalltalk fallback greets AS the business rather than asking which one.
+    `unavailable` is set when the synthesizer call itself failed: a turn with
+    nothing real to show then says that, instead of greeting.
     """
     last = trace[-1] if trace else None
     if last and last["role"] == "booking_saga":
@@ -771,6 +889,8 @@ def _fallback_reply(
             return ("I found a few options — which one?", {"kind": "show_candidates", "candidates": cands})
         if not cands:
             return ("I couldn't find a real business matching that. Try a specific name?", None)
+    if unavailable:
+        return (unavailable, None)
     # smalltalk / classify-only — greet AS the claimed business when there is one.
     if business_name:
         return (f"Welcome to {business_name} — want to book a table?", None)
@@ -821,14 +941,6 @@ def _business_as_best(business: dict[str, Any]) -> dict[str, Any] | None:
         "neighborhood": str(business.get("neighborhood") or address or ""),
         "platform": str(business.get("platform") or ""),
     }
-
-
-def _slot_time(slot: Any) -> str:
-    """ISO time of a slot. House-rules salon slots are {time, stylist} dicts;
-    restaurant slots are plain ISO strings."""
-    if isinstance(slot, dict):
-        return str(slot.get("time") or "")
-    return str(slot)
 
 
 def _extract_geolocation(text: str) -> tuple[str, dict[str, float] | None]:

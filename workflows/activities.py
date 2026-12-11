@@ -77,6 +77,34 @@ def _transcript_text(role: str, inputs: dict[str, Any], output: dict[str, Any]) 
 # ─────────────────────────────────────────────────────────── activities
 
 
+# One alert an hour per tenant: enough to be seen, not a line per failed call.
+_AGENT_ALERT_EVERY = 3600.0
+
+
+def _alert_agent_failure(tenant_id: str, role: str) -> None:
+    """Put one line in the merchant's feed when their agent gives a customer
+    nothing. The customer is told to try again later; without this the
+    merchant would not know it is happening. The reason stays in the audit
+    log: it names platform internals a merchant cannot act on."""
+    import time
+
+    from tenancy.notifications import append as feed_append, list_notifications
+
+    now = time.time()
+    if any(
+        e.get("kind") == "agent_error" and now - float(e.get("ts") or 0) < _AGENT_ALERT_EVERY
+        for e in list_notifications(tenant_id, limit=50)
+    ):
+        return
+    feed_append(
+        tenant_id,
+        kind="agent_error",
+        title="Your chat agent could not answer a customer",
+        body="The customer was asked to try again in a few minutes.",
+        data={"role": role},
+    )
+
+
 @activity.defn(name="run_microagent")
 async def run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
     """Run one micro-agent to completion. Returns a MicroagentResult dict.
@@ -134,6 +162,14 @@ async def run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
                 role=req.role, status="error", has_output=bool(loop_result.output),
                 detail=loop_result.error,
             )
+            if not loop_result.output:
+                try:
+                    _alert_agent_failure(req.tenant_id, req.role)
+                except Exception:  # noqa: BLE001 — an alert must not cost the customer their reply
+                    activity.logger.exception(
+                        "agent failure alert not written: tenant=%s role=%s",
+                        req.tenant_id, req.role,
+                    )
         else:
             # Persist the turn back to Memori so the next call for this
             # (user, role) can recall it.
@@ -269,44 +305,222 @@ def _resolve_date(date_hint: str, today_iso: str) -> str:
     return today_iso
 
 
-@activity.defn(name="real_availability")
-async def real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
-    """Compute real slots from the tenant's installed booking-agent config.
+# How many bookings one listed slot takes when the merchant has not said. A
+# restaurant seats several tables at one time; anything else sees one customer.
+_DEFAULT_PER_SLOT = {"booking-restaurant": 5}
+# Minutes between slots when the hours come from the business profile.
+_PROFILE_STEP = {"intake-clinic": 30}
+# Google numbers the week from Sunday.
+_GOOGLE_DOW = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
-    Reads config.json for `slug` off the tenant's agents_dir, maps it to a
-    house_rules schedule, and returns {"slots": [...], "configured": bool}.
-    `configured` is False when the agent has no house-rules config yet — the
-    workflow then falls back to the check_availability LLM skill.
+
+def _hours_from_profile(business: dict[str, Any]) -> dict[str, list[list[str]]]:
+    """The profile's opening hours (Google's `periods`) as house-rules windows.
+    A period that runs past midnight is cut at the end of the day it opens."""
+    hours = business.get("hours") if isinstance(business.get("hours"), dict) else {}
+    out: dict[str, list[list[str]]] = {}
+    for p in hours.get("periods") or []:
+        o, c = p.get("open") or {}, p.get("close") or {}
+        if "day" not in o or "hour" not in o:
+            continue
+        start = f"{int(o['hour']):02d}:{int(o.get('minute') or 0):02d}"
+        same_day = "hour" in c and c.get("day") == o["day"]
+        end = f"{int(c['hour']):02d}:{int(c.get('minute') or 0):02d}" if same_day else "23:59"
+        out.setdefault(_GOOGLE_DOW[int(o["day"]) % 7], []).append([start, end])
+    return out
+
+
+_DOW_NAMES = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+
+
+def profile_hours(week: dict[str, list[list[str]]]) -> dict[str, Any]:
+    """Opening hours as the profile keeps them, from the windows an owner sets
+    (`{"mon": [["10:00", "13:00"], ["17:00", "20:00"]]}`): Google's `periods`,
+    from which open or closed is worked out, and a line of words for each day
+    of the week table on the page. The inverse of `_hours_from_profile`."""
+    def clock(hhmm: str) -> str:
+        h, m = (int(x) for x in hhmm.split(":"))
+        return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+
+    periods: list[dict[str, Any]] = []
+    for day, key in enumerate(_GOOGLE_DOW):
+        for start, end in sorted(week.get(key) or []):
+            (h1, m1), (h2, m2) = (tuple(int(x) for x in t.split(":")) for t in (start, end))
+            periods.append({"open": {"day": day, "hour": h1, "minute": m1},
+                            "close": {"day": day, "hour": h2, "minute": m2}})
+    lines = []
+    for day in (1, 2, 3, 4, 5, 6, 0):  # the table reads Monday to Sunday
+        spans = sorted(week.get(_GOOGLE_DOW[day]) or [])
+        lines.append(f"{_DOW_NAMES[day]}: " + (", ".join(f"{clock(a)} to {clock(b)}" for a, b in spans) or "Closed"))
+    return {"periods": periods, "weekday_descriptions": lines}
+
+
+def agent_slugs(tenant_id: str) -> list[str]:
+    """The tenant's installed, enabled agents, those made for its kind of
+    business first.
+
+    Where a business runs two agents that can book, the first one takes the
+    bookings from its page. A clinic that also added a table booking agent
+    must go on booking as a clinic, not start offering table times."""
+    from microagents.loader import installed_enabled_slugs
+    from surface.admin import _load_meta
+    from surface.admin_v2 import _catalog_entry
+    from tenancy.page import kind_of
+
+    kind = kind_of(_load_meta(tenant_id) or {})
+
+    def for_another_kind(slug: str) -> bool:
+        made_for = str((_catalog_entry(slug) or {}).get("vertical") or "").split(",")
+        return not kind or kind not in (v.strip() for v in made_for)
+
+    return sorted(installed_enabled_slugs(tenant_id), key=for_another_kind)
+
+
+def booking_slugs(tenant_id: str) -> list[str]:
+    """The tenant's installed, enabled agents that can take a booking, in the
+    order of `agent_slugs`."""
+    from surface.admin_v2 import _catalog_entry
+
+    return [s for s in agent_slugs(tenant_id)
+            if "create_booking" in ((_catalog_entry(s) or {}).get("tools") or [])]
+
+
+def day_slots(
+    tenant_id: str, slug: str, date_iso: str, *, party_size: int = 2, service_name: str = "",
+) -> dict[str, Any]:
+    """One day's slots for a tenant's booking agent and the places left in each.
+
+        {"configured": bool, "slots": [as the schedule lists them],
+         "left": {iso time: places left}, "deposit_cents", ...policy}
+
+    A time's capacity is every slot listed at it (a salon lists one per
+    stylist) times the agent's `capacity_per_slot`; `left` is that minus the
+    bookings holding the time. A day the business has marked as closed lists
+    nothing, and a time that has already passed by the business's own clock
+    is not in `left`. The chat's availability, the page's booking screen and
+    the ledger's own refusal all read this one function.
     """
-    from providers.house_rules import HouseRulesAdapter
+    from providers.house_rules import HouseRulesAdapter, slot_time
+    from surface.admin import _load_meta
     from surface.admin_v2 import _agents_dir, _installed_bundles, _read_config
-
-    tenant_id = str(req_dict.get("tenant_id") or "")
-    slug = str(req_dict.get("slug") or "")
-    today_iso = str(req_dict.get("today") or "")
-    date_iso = str(req_dict.get("date") or "") or _resolve_date(
-        str(req_dict.get("date_hint") or ""), today_iso,
-    )
-    party_size = int(req_dict.get("party_size") or 2)
-    service_name = str(req_dict.get("service_name") or "")
+    from tenancy import clock
+    from workflows.bookings_store import bookings_for
 
     bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
     config = _read_config(bundle_dir) if bundle_dir is not None else {}
     schedule = _config_to_schedule(slug, config)
+    meta = _load_meta(tenant_id) or {}
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    # No hours set on the agent: book inside the hours the business shows its
+    # customers, not a guessed week.
+    hours = _hours_from_profile(biz)
+    if slug == "booking-salon":
+        if hours and not (config.get("services") and config.get("stylists")):
+            # Nobody is named yet, so one "Any stylist" works the business's own hours.
+            schedule = {**schedule, "stylists": [{**schedule["stylists"][0], "hours": hours}]}
+    elif hours and not config.get("open_hours"):
+        step = config.get("turn_minutes") or _PROFILE_STEP.get(slug) or schedule.get("turn_minutes") or 60
+        schedule = {**schedule, "open_hours": hours, "turn_minutes": int(step)}
+    schedule = {**schedule, "closed_dates": closed_dates(biz)}
     # Booking policy the merchant configured — carried to the saga at confirm.
+    # A deposit is a promise to the customer ("it holds your time"), so none is
+    # named while the service has no way to take one.
+    from services import payments
+
     policy = {
-        "deposit_cents": int(config.get("deposit_cents") or 0),
+        "deposit_cents": int(config.get("deposit_cents") or 0) if payments.is_enabled() else 0,
         "reminder_minutes": int(config.get("reminder_minutes") or 0),
         "confirm_customer": bool(config.get("confirm_customer", False)),
     }
     adapter = HouseRulesAdapter(schedule)
     if not adapter.is_configured() or not date_iso:
-        return {"slots": [], "configured": False, **policy}
+        return {"slots": [], "left": {}, "configured": False, **policy}
     slots = adapter.availability(
         provider_id=slug, date_iso=date_iso,
         party_size=party_size, service_name=service_name,
     )
-    return {"slots": slots, "configured": True, **policy}
+    per_slot = max(1, int(config.get("capacity_per_slot") or _DEFAULT_PER_SLOT.get(slug, 1)))
+    held = bookings_for(tenant_id).held_on(date_iso)
+    now_iso = clock.now_iso(tenant_id)
+    left: dict[str, int] = {}
+    for s in slots:
+        t = slot_time(s)
+        if t > now_iso:
+            left[t] = left.get(t, -held.get(t, 0)) + per_slot
+    return {"slots": slots, "left": left, "configured": True, **policy}
+
+
+def closed_dates(business: dict[str, Any]) -> list[str]:
+    """The days the business has marked as closed ("2026-12-25")."""
+    days = business.get("closed_dates")
+    return [str(d) for d in days] if isinstance(days, list) else []
+
+
+def slot_capacity(tenant_id: str, slot: str) -> int | None:
+    """How many bookings `slot` can take at this tenant, or None when none of
+    its booking agents lists that time (then there is nothing to hold it to).
+    A time that has passed, or one on a day the business is closed, takes
+    none: whoever asks, and whatever their own clock says."""
+    from surface.admin import _load_meta
+    from tenancy import clock
+    from workflows.bookings_store import bookings_for
+
+    biz = (_load_meta(tenant_id) or {}).get("business")
+    if slot <= clock.now_iso(tenant_id) or slot[:10] in closed_dates(biz if isinstance(biz, dict) else {}):
+        return 0
+    held = bookings_for(tenant_id).held_on(slot[:10]).get(slot, 0)
+    for slug in booking_slugs(tenant_id):
+        left = day_slots(tenant_id, slug, slot[:10])["left"]
+        if slot in left:
+            return left[slot] + held
+    return None
+
+
+@activity.defn(name="real_availability")
+async def real_availability(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """The slots a customer can still book, from the tenant's installed
+    booking-agent config and its ledger.
+
+    Returns {"slots": [...], "configured": bool, ...policy}. A time whose
+    places are all taken is left out. `configured` is False when the agent
+    has no house-rules config yet — the workflow then falls back to the
+    check_availability LLM skill.
+    """
+    today_iso = str(req_dict.get("today") or "")
+    date_iso = str(req_dict.get("date") or "") or _resolve_date(
+        str(req_dict.get("date_hint") or ""), today_iso,
+    )
+    day = day_slots(
+        str(req_dict.get("tenant_id") or ""), str(req_dict.get("slug") or ""), date_iso,
+        party_size=int(req_dict.get("party_size") or 2),
+        service_name=str(req_dict.get("service_name") or ""),
+    )
+    from providers.house_rules import slot_time
+
+    left = day.pop("left")
+    day["slots"] = [s for s in day["slots"] if left.get(slot_time(s), 0) > 0]
+    return day
+
+
+@activity.defn(name="create_booking")
+async def create_booking(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """Saga step for a booking made from the page's form: writes the ledger
+    through the `bookings_upsert` tool directly, with no model in between (the
+    way `notify_booking` sends). The form already holds every field, so there
+    is nothing for a model to decide, and a booking must not wait on one.
+
+    Returns the same envelope as `run_microagent`. `output.status` is
+    "slot_full", with no booking_id, when the time filled up first.
+    """
+    inputs = dict(req_dict.get("inputs") or {})
+    ctx = TenantContext(
+        str(req_dict.get("tenant_id") or ""), str(req_dict.get("user_id") or ""),
+        str(req_dict.get("session_id") or ""),
+    )
+    fields = ("idempotency_key", "business_id", "slot", "user_contact", "party_size",
+              "customer_name", "customer_email", "customer_phone", "vertical", "notes")
+    out = dispatch_tool("bookings_upsert", ctx, {k: inputs[k] for k in fields if inputs.get(k)})
+    return {"role": "create_booking", "output": out, "steps": 0}
 
 
 @activity.defn(name="notify_booking")
@@ -410,7 +624,15 @@ def _fmt_slot(slot: str) -> str:
         dt = datetime.fromisoformat(slot.replace("Z", ""))
     except ValueError:
         return slot
-    return dt.strftime("%a %d %b, %-I:%M %p")
+    return dt.strftime("%a %-d %b, %-I:%M %p")
+
+
+def _cannot_come(tenant_id: str) -> str:
+    """The closing lines of a letter to a customer: where to cancel."""
+    from surface.web_shell import page_url
+
+    return ("If you cannot come, cancel from their page so someone else can have the time:\n"
+            f"{page_url(tenant_id)}")
 
 
 @activity.defn(name="send_confirmation")
@@ -427,11 +649,25 @@ async def send_confirmation(req_dict: dict[str, Any]) -> dict[str, Any]:
     sent = email.send_email(
         to=to,
         subject=f"Your booking at {business} is confirmed",
-        body=(f"You're booked at {business} for {when}.\n\n"
-              f"Booking reference: {req_dict.get('booking_id')}\n\n"
-              "See you then!"),
+        body=(f"You are booked at {business} for {when}.\n\n"
+              f"{_cannot_come(str(req_dict.get('tenant_id') or ''))}\n\n"
+              f"Your booking number is {req_dict.get('booking_id')}."),
     )
     return {"sent": bool(sent)}
+
+
+@activity.defn(name="reminder_due")
+async def reminder_due(req_dict: dict[str, Any]) -> dict[str, Any]:
+    """When a booking's reminder is due: {"at": unix seconds}, 0 when the
+    slot is not a time. The slot is the business's wall clock time, so its
+    zone is read here; a workflow cannot open the zone files."""
+    from datetime import timedelta
+    from tenancy import clock
+
+    at = clock.instant(str(req_dict.get("tenant_id") or ""), str(req_dict.get("slot") or ""))
+    if at is None:
+        return {"at": 0.0}
+    return {"at": (at - timedelta(minutes=int(req_dict.get("reminder_minutes") or 0))).timestamp()}
 
 
 @activity.defn(name="send_reminder")
@@ -453,7 +689,7 @@ async def send_reminder(req_dict: dict[str, Any]) -> dict[str, Any]:
     email.send_email(
         to=str(booking.customer_email or ""),
         subject=f"Reminder: your booking at {business}",
-        body=f"A reminder for your booking at {business} — {when}. See you soon!",
+        body=f"This is a reminder of your booking at {business}, {when}.\n\n{_cannot_come(tenant_id)}",
     )
     feed_append(
         tenant_id, kind="booking_reminder", title="Upcoming booking",
