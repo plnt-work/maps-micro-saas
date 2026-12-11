@@ -1,21 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
-import { Field, FieldInput, FieldLabel } from "@/components/ui/Field";
-import { Skeleton } from "@/components/ui/Skeleton";
 import { OnboardApiError, type Candidate } from "@/lib/api/onboard";
 import { useBusinessSearch, useClaimBusiness } from "@/lib/queries/onboard";
+import { Btn, FieldInput, Labelled } from "@/features/page/editor/controls";
+import { Loading, Row, Rows, Section } from "@/features/console/parts";
 
+import { Next, Refused, Step } from "./parts";
 import { manualPlaceId } from "./slug";
 import { errText, type ClaimedBusiness } from "./types";
 import { useDebouncedValue } from "./useDebouncedValue";
 
 /**
- * Step 2 — find and claim the business. Debounced Places search; each
- * candidate is a tappable card. Selecting one calls /claim to get the
- * suggested slug, then hands the combined selection up. When Places
- * returns nothing (or is disabled server-side), a manual name+address
- * form feeds the same path with a `manual:<slug>` sentinel place_id.
+ * Step 2: find the business. A search of Google Maps as the owner types;
+ * picking a result asks the server for a link to suggest and hands both up.
+ * A business that is not on Google Maps is added by its name and address.
  */
 export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => void }) {
   const [q, setQ] = useState("");
@@ -32,129 +30,83 @@ export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => vo
       { place_id: c.place_id, name: c.name, address: c.address },
       {
         onSuccess: (d) =>
-          onClaimed({
-            place_id: c.place_id,
-            name: c.name,
-            address: c.address,
-            lat: c.lat,
-            lng: c.lng,
-            suggestedSlug: d.slug,
-          }),
+          onClaimed({ place_id: c.place_id, name: c.name, address: c.address, lat: c.lat, lng: c.lng, suggestedSlug: d.slug }),
       },
     );
   };
 
-  const claimManual = (e: FormEvent) => {
-    e.preventDefault();
+  const claimManual = () => {
     const name = manualName.trim();
     if (!name) return;
     const address = manualAddress.trim();
     const place_id = manualPlaceId(name);
-    claim.mutate(
-      { place_id, name, address },
-      {
-        onSuccess: (d) => onClaimed({ place_id, name, address, suggestedSlug: d.slug }),
-      },
-    );
+    claim.mutate({ place_id, name, address }, { onSuccess: (d) => onClaimed({ place_id, name, address, suggestedSlug: d.slug }) });
   };
 
   const searching = searchQ.isFetching;
   const candidates = searchQ.data?.candidates ?? [];
-  const searchedEmpty =
-    searchQ.isSuccess && !searching && debouncedQ.trim().length >= 2 && candidates.length === 0;
-  const searchUnavailable = searchQ.isError && !(searchQ.error instanceof OnboardApiError && searchQ.error.status === 401);
+  const typed = debouncedQ.trim().length >= 2;
+  const signedOut = searchQ.error instanceof OnboardApiError && searchQ.error.status === 401;
+  const nothing = typed && !searching && (searchQ.isError ? !signedOut : searchQ.isSuccess && candidates.length === 0);
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold text-ink-700">Find your business</h1>
-      <Field>
-        <FieldLabel htmlFor="onboard-q">Business name and city</FieldLabel>
+    <Step title="Find your business" note="Your page starts from its Google Maps listing: the name, address, hours and photos.">
+      <Labelled label="Business name and area">
         <FieldInput
-          id="onboard-q"
+          spec={{ type: "text", label: "Business name and area", max: 120 }}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Bakasur Pizza Kitchen, Pune"
-          autoFocus
+          onChange={(v) => setQ(String(v))}
+          placeholder="Sanjeevani Clinic, Kothrud"
         />
-      </Field>
+      </Labelled>
 
-      {searching && (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-        </div>
+      {searching ? (
+        <Section><Loading /></Section>
+      ) : candidates.length > 0 && (
+        <Section>
+          <Rows>
+            {candidates.map((c) => (
+              <Row
+                key={c.place_id}
+                title={c.name}
+                note={[c.address, c.category?.replace(/_/g, " ")].filter(Boolean).join(", ")}
+                wrap
+                onOpen={() => !claim.isPending && claimCandidate(c)}
+              />
+            ))}
+          </Rows>
+        </Section>
       )}
 
-      {!searching && candidates.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {candidates.map((c) => (
-            <li key={c.place_id}>
-              <button
-                type="button"
-                onClick={() => claimCandidate(c)}
-                disabled={claim.isPending}
-                className="w-full rounded-md border border-paper-600 bg-white px-4 py-3 text-left transition-colors hover:bg-paper-200 disabled:opacity-50"
-              >
-                <span className="block text-sm font-medium text-ink-700">{c.name}</span>
-                <span className="block text-xs text-ink-100">
-                  {c.address}
-                  {c.category ? ` · ${c.category.replace(/_/g, " ")}` : ""}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {signedOut && <Refused>{errText(searchQ.error)}</Refused>}
 
-      {searchQ.error instanceof OnboardApiError && searchQ.error.status === 401 && (
-        <p className="text-sm text-rust">{errText(searchQ.error)}</p>
-      )}
-      {searchUnavailable && (
-        <p className="text-sm text-ink-200">Search isn't available right now.</p>
-      )}
-
-      {(searchedEmpty || searchUnavailable) && !manual && (
-        <p className="text-sm text-ink-200">
-          Can't find it?{" "}
-          <button
-            type="button"
-            className="text-iri-blue underline-offset-2 hover:underline"
-            onClick={() => setManual(true)}
-          >
-            Enter your business name manually
-          </button>
-        </p>
-      )}
-
-      {manual && (
-        <form onSubmit={claimManual} className="flex flex-col gap-3">
-          <Field>
-            <FieldLabel htmlFor="onboard-manual-name">Business name</FieldLabel>
-            <FieldInput
-              id="onboard-manual-name"
-              value={manualName}
-              onChange={(e) => setManualName(e.target.value)}
-              required
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="onboard-manual-address">Address (optional)</FieldLabel>
-            <FieldInput
-              id="onboard-manual-address"
-              value={manualAddress}
-              onChange={(e) => setManualAddress(e.target.value)}
-            />
-          </Field>
-          <div>
-            <Button type="submit" disabled={claim.isPending || !manualName.trim()}>
-              Continue
-            </Button>
+      {!manual ? (
+        (nothing || candidates.length > 0) && (
+          <p className="m-0 text-[14px] leading-5 text-bp-ink-2">
+            {nothing ? "Nothing found on Google Maps. Check the spelling, or add your business by hand." : "Not in the list?"}{" "}
+            <Btn kind="quiet" className="inline-flex h-9 px-2" onClick={() => setManual(true)}>Add it by hand</Btn>
+          </p>
+        )
+      ) : (
+        <Section title="Add it by hand" note="For a business that is not on Google Maps.">
+          <div className="flex flex-col gap-4 px-5 py-4">
+            <Labelled label="Business name">
+              <FieldInput spec={{ type: "text", label: "Business name", max: 80 }} value={manualName} onChange={(v) => setManualName(String(v))} />
+            </Labelled>
+            <Labelled label="Address">
+              <FieldInput
+                spec={{ type: "text", label: "Address", max: 200 }}
+                value={manualAddress}
+                onChange={(v) => setManualAddress(String(v))}
+                placeholder="Street, area, city"
+              />
+            </Labelled>
+            <Next busy={claim.isPending} disabled={!manualName.trim()} onNext={claimManual} />
           </div>
-        </form>
+        </Section>
       )}
 
-      {claim.isError && <p className="text-sm text-rust">{errText(claim.error)}</p>}
-    </div>
+      {claim.isError && <Refused>{errText(claim.error)}</Refused>}
+    </Step>
   );
 }

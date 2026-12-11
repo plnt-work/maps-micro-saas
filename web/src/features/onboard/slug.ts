@@ -2,7 +2,7 @@
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,40}$/;
 
 export const SLUG_RULE_TEXT =
-  "3–41 characters: lowercase letters, numbers and hyphens, starting with a letter or number.";
+  "3 to 41 characters: small letters, numbers and hyphens, starting with a letter or a number.";
 
 export function slugify(name: string): string {
   return name

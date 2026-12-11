@@ -14,11 +14,16 @@ export interface ClaimedBusiness {
   suggestedSlug: string;
 }
 
+/** Why a step was refused, for the owner to read. The server's sentences
+ *  that are about its own workings are said again in plain words. */
 export function errText(e: unknown): string {
   if (e && typeof e === "object" && "status" in e && "detail" in e) {
     const err = e as { status: number; detail: string };
-    if (err.status === 401) return "Your session expired — go back to sign-in.";
+    if (err.status === 401) return "You have been signed out. Sign in again to carry on.";
+    if (/already exists/.test(err.detail)) return "That link is taken. Try another.";
+    if (/reserved/.test(err.detail)) return "That link is kept for the site itself. Try another.";
+    if (/^(tenant|invalid|cannot derive)/.test(err.detail)) return "That did not work. Check what you typed and try again.";
     return err.detail;
   }
-  return "Request failed — is the API running?";
+  return "That did not work. Check your connection and try again.";
 }

@@ -1,37 +1,43 @@
-import { Link } from "react-router-dom";
+import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
+import { pageLink, pageLinkWords } from "@/lib/tenant";
+import { FOCUS } from "@/features/page/editor/controls";
+import { LinkBtn } from "@/features/console/parts";
 
-import { CopyField } from "./CopyField";
-import { VerifySection } from "./VerifySection";
+import { Step } from "./parts";
 
 /**
- * Final step — the share card plus the ownership-verification gate.
- * tenant_id === slug (create returns the slug as tenant_id), so the URL
- * param is all this step needs. Atlas honors ?tenant= as of slice 6, so
- * "Open your chat" scopes correctly.
+ * The last step: the page exists. What is left is showing that the business
+ * is the owner's, which is done on the dashboard (Business, On the map), so
+ * that is where the main button goes. Until then the page opens for the
+ * owner only.
  */
 export function DoneStep({ tenantId }: { tenantId: string }) {
-  const shareUrl = `https://${tenantId}.chat.plnt.work`;
-
+  const [copied, setCopied] = useState(false);
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold text-ink-700">Your agent is live</h1>
-      <p className="text-sm text-ink-200">
-        Share this link — customers who open it can chat and book directly.
-      </p>
-      <CopyField value={shareUrl} label="share link" />
-      <VerifySection tenantId={tenantId} />
-      <div className="flex items-center gap-3">
-        <Button asChild>
-          <Link to={`/atlas?tenant=${encodeURIComponent(tenantId)}`}>Open your chat</Link>
-        </Button>
-        <Button variant="outline" asChild>
-          <Link to={`/console?tenant=${encodeURIComponent(tenantId)}`}>
-            Open your dashboard
-          </Link>
-        </Button>
+    <Step
+      title="Your page is ready"
+      note="One thing is left before customers can open it: showing that the business is yours. It is the first thing on your dashboard and takes a minute."
+    >
+      <div className="flex h-11 min-w-0 items-center justify-between gap-1.5 rounded-[12px] bg-white pr-1 pl-3.5 ring-1 ring-bp-line">
+        <span className="truncate text-[15px] leading-5">{pageLinkWords(tenantId)}</span>
+        <button
+          type="button"
+          className={cn("flex h-10 flex-none items-center rounded-[10px] px-2.5", FOCUS)}
+          onClick={() => {
+            void navigator.clipboard?.writeText(pageLink(tenantId));
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          <span className="text-[14px] leading-5 font-semibold" aria-live="polite">{copied ? "Copied" : "Copy link"}</span>
+        </button>
       </div>
-    </div>
+      <div className="flex flex-wrap gap-2">
+        <LinkBtn kind="solid" href={`/console?tenant=${encodeURIComponent(tenantId)}&tab=settings`}>Open your dashboard</LinkBtn>
+        <LinkBtn href={`/${encodeURIComponent(tenantId)}`}>See your page</LinkBtn>
+      </div>
+    </Step>
   );
 }

@@ -3,10 +3,8 @@
  *
  * URL contract: /onboard?step=signin|claim|slug|install|menu|done drives
  * the wizard so refresh and back/forward work; install/menu/done also
- * carry ?tenant=<tid> once the tenant exists. In-memory only: the claimed
- * business (refresh at ?step=slug falls back to claim) and the one-time
- * api_key (shown once by design — a refresh loses it, the backend never
- * re-issues it).
+ * carry ?tenant=<tid> once the tenant exists. In memory only: the claimed
+ * business (a refresh at ?step=slug falls back to claim).
  */
 import { useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
@@ -18,7 +16,6 @@ import { LocationStep } from "../features/onboard/LocationStep";
 import { MenuStep } from "../features/onboard/MenuStep";
 import { SignInStep } from "../features/onboard/SignInStep";
 import { SlugStep } from "../features/onboard/SlugStep";
-import { StepIndicator } from "../features/onboard/StepIndicator";
 import {
   STEP_KEYS,
   type ClaimedBusiness,
@@ -28,6 +25,10 @@ import { Skeleton } from "../components/ui/Skeleton";
 import Logo from "../components/Logo";
 import AccountMenu from "../components/AccountMenu";
 import { useOnboardMe } from "../lib/queries/onboard";
+
+/** The steps that are counted for the owner: from finding the business to
+ *  the menu. Signing in comes before them and the last screen after. */
+const COUNTED: StepKey[] = ["claim", "slug", "location", "install", "menu"];
 
 export default function Onboard() {
   const [params, setParams] = useSearchParams();
@@ -40,7 +41,6 @@ export default function Onboard() {
   const meQ = useOnboardMe();
 
   const [business, setBusiness] = useState<ClaimedBusiness | null>(null);
-  const [apiKey, setApiKey] = useState<string | null>(null);
 
   const TENANT_STEPS: StepKey[] = ["location", "install", "menu", "done"];
   const go = (next: StepKey, tenant?: string) => {
@@ -82,17 +82,14 @@ export default function Onboard() {
       {step === "slug" && business && (
         <SlugStep
           business={business}
-          onCreated={(tid, key) => {
-            setApiKey(key);
-            go("location", tid);
-          }}
+          onCreated={(tid) => go("location", tid)}
         />
       )}
       {step === "location" && tenantId && (
         <LocationStep tenantId={tenantId} business={business} onDone={() => go("install")} />
       )}
       {step === "install" && tenantId && (
-        <InstallStep tenantId={tenantId} apiKey={apiKey} onInstalled={() => go("menu")} />
+        <InstallStep tenantId={tenantId} onInstalled={() => go("menu")} />
       )}
       {step === "menu" && tenantId && (
         <MenuStep tenantId={tenantId} onDone={() => go("done")} />
@@ -103,16 +100,21 @@ export default function Onboard() {
 }
 
 function Shell({ step, children }: { step: StepKey; children: React.ReactNode }) {
+  const at = COUNTED.indexOf(step);
   return (
-    <div className="min-h-screen bg-paper-100">
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-8 px-6 py-16">
+    <div className="min-h-full bg-bp-ground font-page text-[15px] leading-5 text-bp-ink">
+      <div className="mx-auto flex w-full max-w-[560px] flex-col gap-6 px-4 py-8 sm:py-14">
         <div className="flex items-center justify-between">
-          <a href="/atlas" aria-label="plnt home">
-            <Logo />
+          <a href="/atlas" aria-label="plnt, go to the map" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-bp-ink">
+            <Logo size={20} />
           </a>
           <AccountMenu />
         </div>
-        <StepIndicator current={step} />
+        {at >= 0 && (
+          <p className="m-0 text-[13px] leading-[18px] font-medium text-bp-ink-2" aria-current="step">
+            Step {at + 1} of {COUNTED.length}
+          </p>
+        )}
         {children}
       </div>
     </div>
