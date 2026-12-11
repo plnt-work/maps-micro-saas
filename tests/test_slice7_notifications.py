@@ -178,6 +178,37 @@ def client(monkeypatch):
     return TestClient(app)
 
 
+def test_a_notice_about_a_booking_says_who_booked_and_for_when(client):
+    """The owner reads the bell. A notice that names a booking by its id
+    (bk_c789...) tells them nothing; it must carry the person and the time of
+    that booking, and of no other."""
+    from tenancy import notifications as ntf
+    from workflows.bookings_store import bookings_for
+
+    tid = "t7who"
+    store = bookings_for(tid)
+    store.upsert_confirmed(idempotency_key="k1", booking_id="bk_a", business_id="biz",
+                           slot="2026-12-09T10:30:00", user_contact="web-1",
+                           customer_name="Asha Kulkarni", customer_email="asha@example.com")
+    store.upsert_confirmed(idempotency_key="k2", booking_id="bk_b", business_id="biz",
+                           slot="2026-12-09T11:00:00", user_contact="web-2",
+                           customer_email="ravi@example.com")
+    ntf.append(tid, "booking_confirmed", "Booking confirmed", "x", {"booking_id": "bk_a"})
+    ntf.append(tid, "booking_confirmed", "Booking confirmed", "x", {"booking_id": "bk_b"})
+    ntf.append(tid, "booking_confirmed", "Booking confirmed", "x", {"booking_id": "bk_gone"})
+    ntf.append(tid, "agent_unavailable", "Your chat agent could not answer a customer", "x")
+
+    rows = client.get(f"/v1/admin/tenants/{tid}/notifications", headers=AUTH).json()["notifications"]
+    said = {(n["data"].get("booking_id") or n["kind"]): n["booking"] for n in rows}
+    assert said == {
+        "bk_a": {"name": "Asha Kulkarni", "slot": "2026-12-09T10:30:00"},
+        # No name was given, so the email is what the business knows them by.
+        "bk_b": {"name": "ravi@example.com", "slot": "2026-12-09T11:00:00"},
+        "bk_gone": None,
+        "agent_unavailable": None,
+    }
+
+
 def test_notifications_endpoints(client):
     from tenancy import notifications as ntf
 
@@ -192,7 +223,7 @@ def test_notifications_endpoints(client):
     body = r.json()
     assert body["unread_count"] == 2
     assert [n["id"] for n in body["notifications"]] == [e2["id"], e1["id"]]
-    assert set(body["notifications"][0]) == {"id", "ts", "kind", "title", "body", "data", "read"}
+    assert set(body["notifications"][0]) == {"id", "ts", "kind", "title", "body", "data", "read", "booking"}
 
     r = client.post(f"/v1/admin/tenants/{tid}/notifications/read",
                     headers=AUTH, json={"ids": [e1["id"]]})

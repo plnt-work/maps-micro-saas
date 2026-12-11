@@ -45,40 +45,51 @@ can_spawn = []
 # install/settings form. Read by providers/house_rules.py to compute real slots.
 [config_schema.open_hours]
 type = "hours"
-label = "Opening hours (per weekday)"
+label = "When you take bookings"
 default = { mon = [["11:00", "23:00"]], tue = [["11:00", "23:00"]], wed = [["11:00", "23:00"]], thu = [["11:00", "23:00"]], fri = [["11:00", "23:00"]], sat = [["11:00", "23:00"]], sun = [["11:00", "23:00"]] }
 
 [config_schema.turn_minutes]
 type = "number"
-label = "Table turn time (minutes)"
+label = "How long a table is kept"
+unit = "minutes"
 default = 90
 
 [config_schema.party_min]
 type = "number"
-label = "Minimum party size"
+label = "Smallest group you seat"
 default = 1
 
 [config_schema.party_max]
 type = "number"
-label = "Maximum party size"
+label = "Largest group you seat"
 default = 8
 
-[config_schema.deposit_cents]
+[config_schema.capacity_per_slot]
 type = "number"
-label = "Deposit / no-show fee (in minor units, e.g. paise; 0 = no deposit)"
+label = "Tables you can seat at the same time"
+unit = "tables"
+default = 5
+
+[config_schema.deposit_cents]
+type = "money"
+label = "Deposit to hold a booking"
+hint = "Paid when they book and returned if they cancel. 0 means no deposit."
 default = 0
 
 [config_schema.reminder_minutes]
 type = "number"
-label = "Reminder before the booking (minutes; 0 = no reminder)"
+label = "Remind the customer before the booking"
+unit = "minutes before"
+hint = "0 sends no reminder."
 default = 30
 
 [config_schema.confirm_customer]
 type = "boolean"
-label = "Email the customer a booking confirmation"
+label = "Email the customer when a booking is confirmed"
 default = true
 
 [config_schema.allow_guest]
 type = "boolean"
-label = "Allow guest checkout (email only, no Google sign-in)"
+label = "Let people book with only an email"
+hint = "Off means they sign in with Google first."
 default = true

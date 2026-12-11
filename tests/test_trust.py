@@ -73,7 +73,88 @@ def test_http_middleware_429s_flood(home, monkeypatch):
     codes = [c.get("/v1/thing").status_code for _ in range(5)]
     assert codes[:2] == [200, 200]
     assert 429 in codes
-    importlib.reload(ratelimit)  # restore defaults for other tests
+    # Back to the defaults for the tests after this one. The tight limits are
+    # still in the environment here, so they are taken out before the reload.
+    monkeypatch.delenv("PLNT_CLOUD_HTTP_RATE")
+    monkeypatch.delenv("PLNT_CLOUD_HTTP_BURST")
+    importlib.reload(ratelimit)
+
+
+def test_one_address_cannot_dodge_the_chat_limit_with_new_conversations(monkeypatch):
+    from surface import ratelimit
+    from surface.ratelimit import TokenBuckets
+
+    monkeypatch.setattr(ratelimit, "_chat_limiter", TokenBuckets(rate=60, per=60.0, burst=5))
+    monkeypatch.setattr(ratelimit, "_chat_ip_limiter", TokenBuckets(rate=60, per=60.0, burst=3))
+    monkeypatch.setattr(ratelimit, "_chat_day_limiter", TokenBuckets(rate=1000, per=86400.0, burst=1000))
+    # The session id is the caller's to choose: a fresh one for every message.
+    said = [ratelimit.chat_allow("t1", f"u{i}", f"s{i}", "203.0.113.9") for i in range(5)]
+    assert said == [True, True, True, False, False]
+    # Somebody else is not held up by it.
+    assert ratelimit.chat_allow("t1", "v", "s", "198.51.100.4") is True
+
+
+def test_one_business_has_a_daily_ceiling_on_chat(monkeypatch):
+    from surface import ratelimit
+    from surface.ratelimit import TokenBuckets
+
+    monkeypatch.setattr(ratelimit, "_chat_limiter", TokenBuckets(rate=60, per=60.0, burst=50))
+    monkeypatch.setattr(ratelimit, "_chat_ip_limiter", TokenBuckets(rate=60, per=60.0, burst=50))
+    monkeypatch.setattr(ratelimit, "_chat_day_limiter", TokenBuckets(rate=2, per=86400.0, burst=2))
+    # Different people, different addresses, the same business.
+    said = [ratelimit.chat_allow("t1", f"u{i}", "s", f"203.0.113.{i}") for i in range(4)]
+    assert said == [True, True, False, False]
+    assert ratelimit.chat_allow("t2", "u", "s", "203.0.113.200") is True
+
+
+def test_one_address_can_only_make_a_few_bookings(monkeypatch):
+    from surface import ratelimit
+    from surface.ratelimit import TokenBuckets
+
+    monkeypatch.setattr(ratelimit, "_book_limiter", TokenBuckets(rate=10, per=3600.0, burst=2))
+    assert [ratelimit.book_allow("203.0.113.9") for _ in range(3)] == [True, True, False]
+    assert ratelimit.book_allow("198.51.100.4") is True
+
+
+def test_a_chat_opens_only_for_a_business_that_exists(home):
+    """Opening a chat used to create the business it named: anyone could fill
+    the disk, or take a name before its owner."""
+    from surface.admin import verify_tenant_key
+
+    _provision("t1", business={"name": "T1"})
+    assert verify_tenant_key("t1", "") is True
+    assert verify_tenant_key("made-up", "") is False
+    assert not (home / "tenants" / "made-up").exists()
+
+
+def test_cookies_are_marked_secure_once_the_site_is_https(home, monkeypatch):
+    from surface.reservations import router
+
+    app = FastAPI()
+    app.include_router(router)
+    monkeypatch.setenv("PLNT_CLOUD_PUBLIC_URL", "https://example.test")
+    assert "secure" in TestClient(app).get("/v1/reservations/identity").headers["set-cookie"].lower()
+    # A developer's http://localhost would never send a secure cookie back.
+    monkeypatch.setenv("PLNT_CLOUD_PUBLIC_URL", "http://localhost:8080")
+    assert "secure" not in TestClient(app).get("/v1/reservations/identity").headers["set-cookie"].lower()
+
+
+def test_the_app_will_not_start_without_a_session_secret(home, monkeypatch):
+    monkeypatch.setenv("PLNT_CLOUD_DEV_OPEN", "1")
+    from surface.app import create_app
+
+    monkeypatch.delenv("PLNT_CLOUD_DEV_OPEN")
+    monkeypatch.delenv("PLNT_CLOUD_SESSION_SECRET", raising=False)
+    with pytest.raises(RuntimeError, match="PLNT_CLOUD_SESSION_SECRET"):
+        create_app()
+    monkeypatch.setenv("PLNT_CLOUD_SESSION_SECRET", "s3cret")
+    paths = set(create_app().openapi()["paths"])
+    # The parked mobile app's routes took no sign in; they stay gone.
+    for gone in ("/v1/auth/magic-link/request", "/v1/auth/link-tenant", "/v1/bookings",
+                 "/v1/users/{user_id}/bookings", "/v1/push/register",
+                 "/v1/venues/{place_id}/services"):
+        assert gone not in paths, gone
+    assert "/v1/reservations" in paths
 
 
 # ─────────────────────────────────────────────── publish gate
@@ -119,6 +200,24 @@ def test_new_tenant_is_draft_by_default(home):
     _provision("t1", business={"name": "T1", "lat": 1.0, "lng": 2.0})
     c = _admin_client()
     assert c.get("/v1/admin/tenants/t1/business", headers=ADMIN).json()["published"] is False
+
+
+def test_a_zone_and_closed_days_are_checked_when_saved(home):
+    _provision("t1", business={"name": "T1"})
+    c = _admin_client()
+
+    def save(**body):
+        return c.patch("/v1/admin/tenants/t1/business", json=body, headers=ADMIN)
+
+    assert save(tz="Mars/Olympus").status_code == 422
+    assert save(closed_dates=["25 December"]).status_code == 422
+    assert save(closed_dates=["2026-02-30"]).status_code == 422
+    saved = save(tz="Asia/Dubai", closed_dates=["2026-12-25", "2026-01-26", "2026-12-25"]).json()
+    assert saved["tz"] == "Asia/Dubai"
+    assert saved["closed_dates"] == ["2026-01-26", "2026-12-25"]
+    # A business that never chose a zone reads as India.
+    _provision("t2", business={"name": "T2"})
+    assert c.get("/v1/admin/tenants/t2/business", headers=ADMIN).json()["tz"] == "Asia/Kolkata"
 
 
 # ─────────────────────────────────────────────── GDPR erasure

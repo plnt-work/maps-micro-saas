@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import uuid
 from typing import Any
 
@@ -80,6 +81,37 @@ async def _start_or_attach_session(
         raise
 
 
+_SLOT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
+
+
+def _booking_request(tenant_id: str, ctrl: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """A `book` frame turned into what the workflow books from, or the reason
+    it cannot be: (request, problem). The customer's answers are checked here
+    against the questions the owner put on the page, and become the booking's
+    notes; nothing the client names as a question is taken on trust."""
+    from surface.admin import _load_meta
+    from tenancy import page
+
+    slot = str(ctrl.get("slot") or "")
+    if not _SLOT_RE.fullmatch(slot):
+        return {}, "pick a time first"
+    meta = _load_meta(tenant_id)
+    if meta is None:
+        return {}, "this business is not here any more"
+    try:
+        notes = page.booking_notes(meta, ctrl.get("service"), ctrl.get("answers"))
+        phone = page.booking_phone(ctrl.get("phone"))
+    except page.PageError as e:
+        return {}, str(e)
+    return {
+        "slot": slot,
+        "agent": str(ctrl.get("agent") or "")[:64],
+        "name": " ".join(str(ctrl.get("name") or "").split())[:80],
+        "phone": phone,
+        "notes": notes,
+    }, ""
+
+
 @router.websocket("/v1/ws/{tenant_id}/{session_id}")
 async def ws_handler(
     ws: WebSocket,
@@ -92,9 +124,8 @@ async def ws_handler(
 ) -> None:
     """One WebSocket connection per browser tab.
 
-    Authentication: the tenant's API key must match (`?key=<token>`). The
-    key is issued at provisioning time via POST /v1/admin/tenants and
-    rotated via POST /v1/admin/tenants/{tid}/rotate-key.
+    Who may connect: anyone, to a business that exists (the public page
+    opens this with no key). See `verify_tenant_key` for the stricter mode.
 
     The Workflow's lifetime is the SESSION (not the connection) — a user
     can reconnect and resume the same conversation. We use deterministic
@@ -112,9 +143,17 @@ async def ws_handler(
     if not user_id:
         # Anonymous slice-1 path: derive a stable per-session user id.
         user_id = f"anon-{session_id}"
+    # Which model backend answers is the server's choice; a caller picks it
+    # only on a developer's own machine.
+    from surface.admin import dev_open
+    if not dev_open():
+        force_backend = ""
+    client_addr = ws.client.host if ws.client else ""
 
     await ws.accept()
     log.info("ws connected tenant=%s user=%s session=%s", tenant_id, user_id, session_id)
+
+    from tenancy import clock
 
     client = await get_client()
     wf_id = _workflow_id(tenant_id, user_id, session_id)
@@ -127,6 +166,7 @@ async def ws_handler(
             session_id=session_id,
             user_contact=contact,
             force_backend=force_backend or None,
+            tz_offset_minutes=clock.offset_minutes(tenant_id),
         ),
     )
     # A contact supplied on (re)connect seeds the booking identity even for a
@@ -140,7 +180,7 @@ async def ws_handler(
 
     async def inbound() -> None:
         """Forward client messages → workflow signals."""
-        from surface.ratelimit import chat_allow
+        from surface.ratelimit import book_allow, chat_allow
 
         try:
             while not stop.is_set():
@@ -160,8 +200,21 @@ async def ws_handler(
                         if "@" in email:
                             await handle.signal("set_contact", email)
                         continue
+                    # A booking from the business page's form.
+                    if isinstance(ctrl, dict) and ctrl.get("type") == "book":
+                        req, problem = _booking_request(tenant_id, ctrl)
+                        if not problem and not (
+                            chat_allow(tenant_id, user_id, session_id, client_addr)
+                            and book_allow(client_addr)
+                        ):
+                            problem = "slow down, too many requests"
+                        if problem:
+                            await ws.send_json({"event": "error", "where": "book", "detail": problem})
+                        else:
+                            await handle.signal("book", req)
+                        continue
                 # Per-connection flood guard — a client can't spam the agent loop.
-                if not chat_allow(tenant_id, user_id, session_id):
+                if not chat_allow(tenant_id, user_id, session_id, client_addr):
                     await ws.send_json({"event": "rate_limited",
                                         "detail": "slow down — too many messages"})
                     continue

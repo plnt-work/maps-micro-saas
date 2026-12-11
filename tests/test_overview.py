@@ -60,7 +60,8 @@ def _install(slug: str, version: str):
 
 
 def _today_iso() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
+    from tenancy import clock
+    return clock.now(TID).date().isoformat()
 
 
 # ─────────────────────────────────────────────────────────── 404
@@ -141,7 +142,7 @@ def test_overview_seeded_aggregates(client):
     # agents — installed+enabled with catalog display name + real chat count.
     agents = {a["slug"]: a for a in body["agents"]}
     assert "booking-restaurant" in agents
-    assert agents["booking-restaurant"]["display_name"] == "Table Booking (Restaurant)"
+    assert agents["booking-restaurant"]["display_name"] == "Table bookings"
     assert agents["booking-restaurant"]["chats_7d"] == 1
     assert agents["booking-restaurant"]["enabled"] is True
 
@@ -202,3 +203,21 @@ def test_overview_deposits_counts_only_paid(client):
 
     totals = c.get(f"/v1/admin/tenants/{TID}/overview", headers=AUTH).json()["totals"]
     assert totals["deposits_7d_cents"] == 20000  # only the paid one
+
+
+def test_today_is_the_business_date_not_the_server_date(client, monkeypatch):
+    """At 01:30 AM in India it is still yesterday in UTC, and the day's
+    bookings were missing from Today until 5:30 AM."""
+    from tenancy import clock
+    from workflows.bookings_store import bookings_for
+
+    c, _ = client
+    _provision(business={"name": "T1"})
+    monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc))
+    store = bookings_for(TID)
+    store.upsert_confirmed(idempotency_key="k1", booking_id="b1", business_id="x",
+                           slot="2026-12-11T10:30:00", user_contact="asha")
+    store.upsert_confirmed(idempotency_key="k2", booking_id="b2", business_id="x",
+                           slot="2026-12-10T10:30:00", user_contact="ravi")
+    today = c.get(f"/v1/admin/tenants/{TID}/overview", headers=AUTH).json()["today"]
+    assert [b["time"] for b in today["bookings"]] == ["2026-12-11T10:30:00"]

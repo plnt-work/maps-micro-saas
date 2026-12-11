@@ -42,6 +42,7 @@ async def settle_deposit(body: SettleRequest) -> dict[str, Any]:
     from surface.admin import _load_meta
     from services import payments, email
     from services.payments import PaymentUnavailable
+    from workflows.activities import _cannot_come, _fmt_slot
     from workflows.bookings_store import bookings_for
     from tenancy.notifications import append as feed_append
 
@@ -102,8 +103,9 @@ async def settle_deposit(body: SettleRequest) -> dict[str, Any]:
         email.send_email(
             to=booking.customer_email,
             subject=f"Your booking at {biz_name} is confirmed",
-            body=(f"You're booked at {biz_name} for {booking.slot}.\n\n"
-                  f"Booking reference: {booking.booking_id}\n\nDeposit received. See you then!"),
+            body=(f"You are booked at {biz_name} for {_fmt_slot(booking.slot)}. Your deposit is received.\n\n"
+                  f"{_cannot_come(body.tenant_id)}\n\n"
+                  f"Your booking number is {booking.booking_id}."),
         )
     if booking.reminder_minutes and booking.reminder_minutes > 0:
         await _schedule_reminder(body.tenant_id, booking, biz_name)
@@ -113,7 +115,18 @@ async def settle_deposit(body: SettleRequest) -> dict[str, Any]:
 
 async def _schedule_reminder(tenant_id: str, booking, business_name: str) -> None:
     """Start the durable ReminderWorkflow for a settled deposit booking."""
-    from temporalio.common import WorkflowIDReusePolicy
+    await schedule_reminder(
+        tenant_id, booking.booking_id, booking.slot, int(booking.reminder_minutes), business_name,
+    )
+
+
+async def schedule_reminder(
+    tenant_id: str, booking_id: str, slot: str, reminder_minutes: int, business_name: str,
+) -> None:
+    """Start the reminder timer for a booking. A timer already running for it
+    (the booking has been moved to another time) is replaced, so the customer
+    is reminded once, for the time the booking now has."""
+    from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
     from channels.web_ws import get_client, TASK_QUEUE
     from workflows.reminder import ReminderWorkflow, ReminderInput
 
@@ -122,14 +135,14 @@ async def _schedule_reminder(tenant_id: str, booking, business_name: str) -> Non
         await client.start_workflow(
             ReminderWorkflow.run,
             ReminderInput(
-                tenant_id=tenant_id, booking_id=booking.booking_id,
-                business_name=business_name, slot=booking.slot,
-                reminder_minutes=int(booking.reminder_minutes),
+                tenant_id=tenant_id, booking_id=booking_id,
+                business_name=business_name, slot=slot,
+                reminder_minutes=int(reminder_minutes),
             ),
-            id=f"reminder:{tenant_id}:{booking.booking_id}",
+            id=f"reminder:{tenant_id}:{booking_id}",
             task_queue=TASK_QUEUE,
             id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
+            id_conflict_policy=WorkflowIDConflictPolicy.TERMINATE_EXISTING,
         )
     except Exception as exc:  # noqa: BLE001 — non-critical, but never silent
-        log.warning("reminder scheduling failed for %s/%s: %s",
-                    tenant_id, booking.booking_id, exc)
+        log.warning("reminder scheduling failed for %s/%s: %s", tenant_id, booking_id, exc)

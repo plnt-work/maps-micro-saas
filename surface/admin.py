@@ -1,8 +1,9 @@
 """Admin API — tenant provisioning + per-tenant metrics.
 
-Auth: simple bearer token via `PLNT_CLOUD_ADMIN_TOKEN` env. Set it before
-starting uvicorn; clients pass `Authorization: Bearer <token>`. In production
-swap for proper RBAC against the control-plane DB.
+Auth: the admin token (`PLNT_CLOUD_ADMIN_TOKEN`, sent as `Authorization:
+Bearer <token>`) or a signed in operator (a Google account listed in
+`PLNT_CLOUD_OPERATORS`). With neither configured these routes admit nobody;
+a developer's own machine opens them by name with `PLNT_CLOUD_DEV_OPEN=1`.
 
 Endpoints:
   POST /v1/admin/tenants             — provision a tenant
@@ -21,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Header, Request, status
 from pydantic import BaseModel, Field
 
 
@@ -33,17 +34,19 @@ def _expected_token() -> str:
     return os.environ.get("PLNT_CLOUD_ADMIN_TOKEN", "")
 
 
-def require_admin(authorization: str = Header(default="")) -> None:
-    """Bearer-token gate. Returns 401 on any mismatch."""
-    expected = _expected_token()
-    if not expected:
-        # Unconfigured deployments are dev-only — admit but warn via header.
-        return
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token")
-    token = authorization.split(" ", 1)[1].strip()
-    if token != expected:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token")
+def dev_open() -> bool:
+    """Whether this server lets anyone act as admin. It is for a developer's
+    own machine and is asked for by name; a setting that was forgotten never
+    opens anything."""
+    return os.environ.get("PLNT_CLOUD_DEV_OPEN", "").strip().lower() in {"1", "true", "yes"}
+
+
+def require_admin(request: Request, authorization: str = Header(default="")) -> None:
+    """Gate for routes that act on every business."""
+    from surface.auth_deps import is_admin
+
+    if not is_admin(request, authorization):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "admin sign in required")
 
 
 # ─────────────────────────────────────────────────────────── DTOs
@@ -277,34 +280,17 @@ def rotate_key(tid: str) -> TenantSummary:
 
 
 def verify_tenant_key(tenant_id: str, presented_key: str) -> bool:
-    """Check a presented API key against the stored hash. Constant-time compare.
+    """Whether a chat may open for this business.
 
-    Default is OPEN in dev (PLNT_CLOUD_REQUIRE_AUTH unset/false). Set
-    PLNT_CLOUD_REQUIRE_AUTH=1 to enforce — useful for production deploys
-    and the demo of the auth flow. When open, any presented key (or none)
-    is accepted; auto-provisions the tenant dir if it doesn't exist yet so
-    the chat doesn't fail on first contact.
+    The public page opens one without a key, so what is checked is that the
+    business exists: a chat never creates one. Set PLNT_CLOUD_REQUIRE_AUTH=1
+    to also demand the business's API key, for callers that are not the page.
     """
-    require = os.environ.get("PLNT_CLOUD_REQUIRE_AUTH", "").lower() in ("1", "true", "yes")
-    # Production must enforce auth regardless of the toggle above.
-    if os.environ.get("PLNT_ENV", "").lower() == "production":
-        require = True
-    if not require:
-        # Auto-create the tenant on first contact so the WS handler can
-        # immediately get a tenant bundle.
-        meta = _load_meta(tenant_id)
-        if not meta:
-            from tenancy.factory import for_tenant
-            for_tenant(tenant_id)  # creates the home dir
-            _save_meta(tenant_id, {
-                "tenant_id": tenant_id,
-                "display_name": tenant_id,
-                "created_at": time.time(),
-            })
-        return True
     meta = _load_meta(tenant_id)
     if not meta:
         return False
+    if os.environ.get("PLNT_CLOUD_REQUIRE_AUTH", "").lower() not in ("1", "true", "yes"):
+        return True
     expected = str(meta.get("api_key_hash") or "")
     if not expected:
         return True  # legacy tenant created before keys existed
@@ -365,14 +351,10 @@ def places_status() -> dict[str, Any]:
     }
 
 
-@router.delete("/tenants/{tid}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_tenant(tid: str) -> None:
-    """Permanently delete a tenant — wipes home dir + clears cached bundles.
-
-    No undo. Used to clean up test artifacts. Production swaps for a
-    soft-delete (mark deleted, scrub on a schedule) — the destructive form
-    is fine for the demo.
-    """
+    """Permanently delete a tenant: wipes its home dir and clears cached
+    bundles. No undo. The route that calls this (`admin_v2.delete_business`)
+    decides who may."""
     import shutil
     from tenancy.factory import cloud_home, clear_cache as factory_clear
     from memory.memori_adapter import clear_cache as memori_clear
@@ -386,6 +368,24 @@ def delete_tenant(tid: str) -> None:
     factory_clear(); memori_clear(); bookings_clear()
     # Drop any in-process audit file lock for the deleted tenant.
     audit_mod._FILE_LOCKS.pop(tid, None)
+
+
+@router.get("/claims")
+def list_claims() -> dict[str, Any]:
+    """Claims waiting for an operator to check them."""
+    from surface.onboard import claims_waiting
+    return {"claims": claims_waiting()}
+
+
+class ClaimDecision(BaseModel):
+    approve: bool
+
+
+@router.post("/claims/{tid}")
+def decide_claim(tid: str, body: ClaimDecision) -> dict[str, Any]:
+    """Approve or decline a claim."""
+    from surface.onboard import decide_claim as decide
+    return decide(tid, body.approve)
 
 
 @router.post("/tenants/{tid}/integrations", status_code=status.HTTP_204_NO_CONTENT)

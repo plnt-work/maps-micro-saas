@@ -1,0 +1,109 @@
+[meta]
+name = "page-helper"
+version = "0.1.0"
+description = "Helps a business owner shape their page. Reads what the owner asks for and proposes page operations; it never saves anything itself."
+tags = ["page", "owner", "helper"]
+
+[runtime]
+model_hint = "small"
+tools = []
+max_steps = 1
+default_isolation = "process"
+
+[budget]
+tokens = 6_000
+wall_seconds = 30
+joules = 0
+
+[[requires.inputs]]
+name = "message"
+type = "string"
+description = "What the owner just asked for, in their own words"
+example = "add my price list: haircut 200, shave 100. and make the sign blue"
+
+[[requires.inputs]]
+name = "page"
+type = "object"
+description = "The page as it is now: sign, actions (buttons, in order) and sections (id, type, title, on, data)"
+example = "{sign: {colour: \"slate\"}, actions: [{type: \"book\", label: \"Book\"}], sections: [{id: \"photos\", type: \"photos\", title: \"Photos\", on: true, data: {}}]}"
+
+[[requires.inputs]]
+name = "kinds"
+type = "object"
+description = "What a page may hold: section kinds and button kinds with their fields, the sign colours, and the limits"
+example = "{sections: {services: {...}}, actions: {book: {...}}, colours: {slate: \"#22262B\"}}"
+
+[[requires.inputs]]
+name = "business"
+type = "object"
+description = "The business this page belongs to (name, category)"
+example = "{name: \"Roop Beauty Salon\", category: \"Beauty salon\"}"
+
+[[requires.inputs]]
+name = "history"
+type = "list"
+description = "Earlier turns of this conversation as [{who: owner|helper, text}], oldest first; possibly empty"
+example = "[{who: \"owner\", text: \"hide the photos\"}, {who: \"helper\", text: \"Done on your say. I hid Photos.\"}]"
+
+[[requires.inputs]]
+name = "refused"
+type = "string"
+description = "Empty on a first try. Otherwise: why the operations you proposed a moment ago for this same message were refused. Propose again without that mistake."
+example = "change 1: Treatments: Lines, row 2: Name is needed"
+
+[response_schema]
+type = "object"
+required = ["say", "ops"]
+additionalProperties = false
+
+[response_schema.properties.say]
+type = "string"
+description = "One or two short sentences to the owner."
+
+[response_schema.properties.ops]
+type = "array"
+description = "The operations to propose, in order. Empty when you are only answering or asking."
+
+[response_schema.properties.ops.items]
+type = "object"
+required = ["op"]
+
+[response_schema.properties.ops.items.properties.op]
+type = "string"
+enum = ["set_sign", "set_actions", "add_section", "update_section", "move_section", "switch_section", "remove_section"]
+
+[response_schema.properties.ops.items.properties.id]
+type = "string"
+
+[response_schema.properties.ops.items.properties.type]
+type = "string"
+
+[response_schema.properties.ops.items.properties.title]
+type = "string"
+
+[response_schema.properties.ops.items.properties.data]
+type = "object"
+
+[response_schema.properties.ops.items.properties.to]
+type = "integer"
+
+[response_schema.properties.ops.items.properties.at]
+type = "integer"
+
+[response_schema.properties.ops.items.properties.on]
+type = "boolean"
+
+[response_schema.properties.ops.items.properties.colour]
+type = "string"
+
+[response_schema.properties.ops.items.properties.name_local]
+type = "string"
+
+[response_schema.properties.ops.items.properties.actions]
+type = "array"
+
+[response_schema.properties.ops.items.properties.actions.items]
+type = "object"
+
+[graph]
+can_spawn = []

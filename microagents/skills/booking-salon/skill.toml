@@ -46,30 +46,34 @@ can_spawn = []
 # slots stepped by the requested service's duration.
 [config_schema.services]
 type = "services"
-label = "Services offered"
+label = "Services you offer"
 default = [{ name = "Haircut", duration_min = 45 }]
 
 [config_schema.stylists]
 type = "stylists"
-label = "Stylists and their hours"
+label = "Who does them, and when"
 default = [{ name = "Stylist", hours = { mon = [["10:00", "18:00"]], tue = [["10:00", "18:00"]], wed = [["10:00", "18:00"]], thu = [["10:00", "18:00"]], fri = [["10:00", "18:00"]], sat = [["10:00", "18:00"]], sun = [] } }]
 
 [config_schema.deposit_cents]
-type = "number"
-label = "Deposit / no-show fee (in minor units, e.g. paise; 0 = no deposit)"
+type = "money"
+label = "Deposit to hold a booking"
+hint = "Paid when they book and returned if they cancel. 0 means no deposit."
 default = 0
 
 [config_schema.reminder_minutes]
 type = "number"
-label = "Reminder before the appointment (minutes; 0 = no reminder)"
+label = "Remind the customer before the appointment"
+unit = "minutes before"
+hint = "0 sends no reminder."
 default = 30
 
 [config_schema.confirm_customer]
 type = "boolean"
-label = "Email the customer a booking confirmation"
+label = "Email the customer when a booking is confirmed"
 default = true
 
 [config_schema.allow_guest]
 type = "boolean"
-label = "Allow guest checkout (email only, no Google sign-in)"
+label = "Let people book with only an email"
+hint = "Off means they sign in with Google first."
 default = true

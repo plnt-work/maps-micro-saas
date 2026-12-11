@@ -15,13 +15,20 @@ from typing import Any
 
 from fastapi import HTTPException, Header, Request
 
-from surface.admin import _expected_token, _load_meta
+from surface.admin import _expected_token, _load_meta, dev_open
 
 
 log = logging.getLogger("plnt_cloud.auth_deps")
 
 SESSION_COOKIE = "plnt_onboard"
 SESSION_TTL = 7 * 24 * 3600
+
+# A guest browser's own cookie: an opaque random token, httponly. The chat
+# user id is derived from it one way (guest_user_id), so the id can travel in
+# socket URLs and show in the merchant console without letting anyone who
+# sees it act as that browser.
+GUEST_COOKIE = "plnt_guest"
+GUEST_TTL = 365 * 24 * 3600
 
 _EPHEMERAL_SECRET: str | None = None
 
@@ -48,6 +55,13 @@ def sign_code(value: str) -> str:
     """Public HMAC over `value` (e.g. an OTP) so verification codes are stored
     hashed, never in the clear. Same secret as the session cookie."""
     return _sign(value)
+
+
+def guest_user_id(token: str) -> str:
+    """The chat user id that belongs to a guest cookie token. Bookings made
+    in a chat carry this id, so holding the cookie is what proves a booking
+    is yours; the id alone proves nothing."""
+    return "web-" + _sign(f"guest|{token}")[:24]
 
 
 def make_session_cookie(email: str, *, ttl: int = SESSION_TTL) -> str:
@@ -81,34 +95,67 @@ def require_onboard_session(request: Request) -> str:
     return email
 
 
+def manages(meta: dict[str, Any], email: str | None) -> bool:
+    """Whether `email` may run this business: its owner, or someone the owner
+    has added."""
+    staff = meta.get("staff_emails")
+    return bool(email) and (
+        email == str(meta.get("owner_email") or "")
+        or (isinstance(staff, list) and email in staff)
+    )
+
+
 def require_owned(tenant_id: str, email: str) -> dict[str, Any]:
-    """404 if the tenant doesn't exist, 403 if `email` isn't its owner."""
+    """404 if the tenant doesn't exist, 403 if `email` does not run it."""
     meta = _load_meta(tenant_id)
     if not meta:
         raise HTTPException(404, f"tenant {tenant_id!r} not found")
-    if str(meta.get("owner_email") or "") != email:
+    if not manages(meta, email):
         raise HTTPException(403, "you do not own this tenant")
     return meta
 
 
+def secure_cookies() -> bool:
+    """Cookies are marked secure once the site is served over https."""
+    return os.environ.get("PLNT_CLOUD_PUBLIC_URL", "").startswith("https://")
+
+
+def operators() -> set[str]:
+    """The Google accounts that run the service: PLNT_CLOUD_OPERATORS, comma
+    separated."""
+    raw = os.environ.get("PLNT_CLOUD_OPERATORS", "")
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def is_operator(email: str | None) -> bool:
+    return bool(email) and email in operators()
+
+
 def _admin_bearer_ok(authorization: str) -> bool | None:
     """True = valid admin token, False = bad token, None = no bearer sent."""
-    expected = _expected_token()
     if not authorization.startswith("Bearer "):
         return None
-    return authorization.split(" ", 1)[1].strip() == expected
+    expected = _expected_token()
+    sent = authorization.split(" ", 1)[1].strip()
+    return bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
+
+
+def is_admin(request: Request, authorization: str = "") -> bool:
+    """Whether the caller may act on every business: the admin token, a signed
+    in operator, or a developer's open machine. A server with none of these
+    configured admits nobody."""
+    if dev_open() or _admin_bearer_ok(authorization) is True:
+        return True
+    return is_operator(verify_session_cookie(request.cookies.get(SESSION_COOKIE, "")))
 
 
 def require_tenant_access(
     tid: str, request: Request, authorization: str = Header(default=""),
 ) -> None:
-    """Per-tenant gate: admin bearer OR the owning merchant's session cookie."""
-    if not _expected_token():
-        return  # unconfigured deployments are dev-open, same as require_admin
-    bearer = _admin_bearer_ok(authorization)
-    if bearer is True:
+    """Per-tenant gate: an admin, or the owning merchant's session cookie."""
+    if is_admin(request, authorization):
         return
-    if bearer is False:
+    if _admin_bearer_ok(authorization) is False:
         raise HTTPException(401, "invalid token")
     email = verify_session_cookie(request.cookies.get(SESSION_COOKIE, ""))
     if not email:
@@ -119,13 +166,10 @@ def require_tenant_access(
 def require_admin_or_merchant(
     request: Request, authorization: str = Header(default=""),
 ) -> None:
-    """Admin bearer OR any signed-in merchant — no tenant scoping."""
-    if not _expected_token():
+    """An admin, or any signed in merchant. No tenant scoping."""
+    if is_admin(request, authorization):
         return
-    bearer = _admin_bearer_ok(authorization)
-    if bearer is True:
-        return
-    if bearer is False:
+    if _admin_bearer_ok(authorization) is False:
         raise HTTPException(401, "invalid token")
     if not verify_session_cookie(request.cookies.get(SESSION_COOKIE, "")):
         raise HTTPException(401, "admin token or merchant session required")

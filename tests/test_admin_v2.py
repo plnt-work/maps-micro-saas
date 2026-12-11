@@ -119,7 +119,7 @@ def test_bookings_list_and_filters(client):
         assert set(b) == {
             "booking_id", "user_id", "business_id", "slot",
             "status", "idempotency_key", "created_at",
-            "party_size", "customer_name", "customer_email", "vertical",
+            "party_size", "customer_name", "customer_email", "customer_phone", "vertical", "notes",
             "deposit_cents", "payment_status", "currency",
         }
 
@@ -150,7 +150,9 @@ def test_sessions_derived_from_audit(client):
     body = r.json()
     assert body["total"] == 2
     by_sid = {s["session_id"]: s for s in body["sessions"]}
-    assert by_sid["s1"]["message_count"] == 3
+    # Two things were said in s1. The step in between (resolve_business) is
+    # the agent working, and an owner told "3 messages" would look for a third.
+    assert by_sid["s1"]["message_count"] == 2
     assert by_sid["s1"]["user_id"] == "user-a"
     assert by_sid["s1"]["status"] == "active"  # just written
     assert by_sid["s1"]["started_at"] <= by_sid["s1"]["last_message_at"]
@@ -159,6 +161,62 @@ def test_sessions_derived_from_audit(client):
     body = r.json()
     assert body["total"] == 1
     assert body["sessions"][0]["session_id"] == "s2"
+
+
+def test_a_chat_is_listed_with_the_last_thing_the_customer_said(client):
+    """The list of chats shows one line of each. It must be the customer's
+    own words, never the agent's reply and never a step with no words."""
+    c, _ = client
+    from tenancy.audit import write_event
+
+    _seed_transcript_audit()
+    write_event(tenant_id=TID, session_id="s1", user_id="user-a",
+                role="classify_intent", text="make it 8pm")
+    write_event(tenant_id=TID, session_id="s1", user_id="user-a",
+                role="synthesize_response", text="Booked for 8pm.")
+
+    chat = c.get(f"/v1/admin/tenants/{TID}/sessions", headers=AUTH).json()["sessions"][0]
+    assert chat["preview"] == "make it 8pm"
+    assert chat["message_count"] == 4
+
+
+def test_a_customer_is_known_by_the_name_given_with_a_booking(client):
+    """The id a browser is handed is not a name. Someone who booked gave one,
+    and their chats and their row under Customers must carry it. A visitor
+    who never booked comes back with no name, not with somebody else's."""
+    c, _ = client
+    from tenancy.audit import write_event
+    from workflows.bookings_store import bookings_for
+
+    store = bookings_for(TID)
+    # Three bookings, oldest first: the name they used to give, the name they
+    # give now, and one that carried no name. The newest name given is theirs:
+    # an old one must not win, and a nameless booking must not blank it.
+    for n, (name, email) in enumerate([("A K", "old@example.com"),
+                                       ("Asha Kulkarni", "asha@example.com"), (None, None)]):
+        store.upsert_confirmed(
+            idempotency_key=f"k{n}", booking_id=f"bkg_{n}", business_id="biz-1",
+            slot=f"2026-08-0{n + 7}T19:00:00", user_contact="web-4fef",
+            customer_name=name, customer_email=email,
+        )
+    write_event(tenant_id=TID, session_id="s1", user_id="web-4fef", role="classify_intent", text="hi")
+    write_event(tenant_id=TID, session_id="s2", user_id="web-9c1d", role="classify_intent", text="open today?")
+
+    known = {"name": "Asha Kulkarni", "email": "asha@example.com"}
+    nobody = {"name": "", "email": ""}
+    pick = lambda row: {k: row[k] for k in ("name", "email")}  # noqa: E731
+
+    chats = {s["session_id"]: s for s in c.get(f"/v1/admin/tenants/{TID}/sessions", headers=AUTH).json()["sessions"]}
+    assert pick(chats["s1"]) == known
+    assert pick(chats["s2"]) == nobody
+
+    people = {u["user_id"]: u for u in c.get(f"/v1/admin/tenants/{TID}/users", headers=AUTH).json()["users"]}
+    assert pick(people["web-4fef"]) == known
+    assert pick(people["web-9c1d"]) == nobody
+
+    one = c.get(f"/v1/admin/tenants/{TID}/users/web-4fef", headers=AUTH).json()
+    assert pick(one) == known and len(one["bookings"]) == 3
+    assert pick(c.get(f"/v1/admin/tenants/{TID}/users/web-9c1d", headers=AUTH).json()) == nobody
 
 
 def test_transcript_returns_text_and_business(client):
@@ -230,15 +288,29 @@ def test_marketplace_catalog(client):
     assert "booking-salon" not in slugs and "intake-clinic" not in slugs
 
 
-def test_marketplace_surfaces_config_schema(client):
+def test_a_deposit_is_not_offered_while_no_payment_can_be_taken(client, monkeypatch):
+    """An owner could set a deposit on a service with no way to take one. The
+    form took it, and it was never collected."""
     c, _ = client
+    monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+    by_slug = {a["slug"]: a for a in c.get("/v1/marketplace/agents", headers=AUTH).json()["agents"]}
+    for slug in ("booking-restaurant", "booking-salon"):
+        offered = by_slug[slug]["config_schema"]
+        assert "deposit_cents" not in offered, slug
+        assert {"reminder_minutes", "confirm_customer", "allow_guest"} <= set(offered), slug
+
+
+def test_marketplace_surfaces_config_schema(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_for_this_test")
     r = c.get("/v1/marketplace/agents", headers=AUTH)
     by_slug = {a["slug"]: a for a in r.json()["agents"]}
 
     rest = by_slug["booking-restaurant"]["config_schema"]
     assert set(rest) == {"open_hours", "turn_minutes", "party_min", "party_max",
-                         "deposit_cents", "reminder_minutes", "confirm_customer",
-                         "allow_guest"}
+                         "capacity_per_slot", "deposit_cents", "reminder_minutes",
+                         "confirm_customer", "allow_guest"}
+    assert rest["capacity_per_slot"]["default"] == 5
     assert rest["turn_minutes"]["default"] == 90
     assert rest["party_max"]["default"] == 8
     assert rest["deposit_cents"]["default"] == 0
@@ -274,6 +346,41 @@ def test_patch_business_updates_location(client):
     # PATCH persisted; re-patch a single field leaves the rest.
     r = c.patch(f"/v1/admin/tenants/{TID}/business", headers=AUTH, json={"lat": 9.9})
     assert r.json()["lat"] == 9.9 and r.json()["lng"] == 2.5
+
+
+def test_saving_business_details_returns_what_a_read_returns(client):
+    """The dashboard keeps the record a save hands back. If it lacked the
+    live and verified flags, an owner who corrects their phone number would
+    be told their business is off the map and must be verified again."""
+    c, _ = client
+    from surface.admin import provision_tenant_record
+    provision_tenant_record(TID, display_name="T One", extra={
+        "business": {"name": "Bakasur", "address": "MG Rd", "lat": 1.0, "lng": 2.0, "website": "https://old.example"},
+        "published": True, "owner_email": "owner@example.com",
+    })
+
+    saved = c.patch(f"/v1/admin/tenants/{TID}/business", headers=AUTH,
+                    json={"phone": "+91 20 5550 0142", "website": ""}).json()
+    assert saved == c.get(f"/v1/admin/tenants/{TID}/business", headers=AUTH).json()
+    assert saved["published"] is True and saved["owner_email"] == "owner@example.com"
+    # A field the owner emptied is emptied, not left as it was.
+    assert saved["phone"] == "+91 20 5550 0142" and saved["website"] == ""
+
+
+@pytest.mark.parametrize("category, kind", [
+    ("Acupressure clinic", "clinic"),
+    ("Cafe", "restaurant"),
+    ("Hair salon and spa", "salon"),
+    ("Law firm", ""),
+    (None, ""),
+])
+def test_a_business_is_told_its_kind_from_its_category(client, category, kind):
+    """The dashboard offers a business the agents made for its kind. A clinic
+    whose kind is not worked out is offered a table booking agent."""
+    c, _ = client
+    from surface.admin import provision_tenant_record
+    provision_tenant_record(TID, display_name="T One", extra={"business": {"name": "B", "category": category}})
+    assert c.get(f"/v1/admin/tenants/{TID}/business", headers=AUTH).json()["kind"] == kind
 
 
 def test_patch_business_unknown_tenant_404(client):
@@ -386,17 +493,15 @@ def test_install_intake_clinic_succeeds(client):
     assert (bundle / "prompt.md").exists()
 
 
-def test_install_review_responder_succeeds(client):
+def test_an_agent_with_nowhere_to_show_its_work_cannot_be_added(client):
+    """Review replies drafts a reply, and no screen shows the draft. Offered
+    as working, it would sit in the owner's list and do nothing they can see."""
     c, tmp_path = client
     r = c.post(f"/v1/admin/tenants/{TID}/agents/review-responder", headers=AUTH)
-    assert r.status_code == 201, r.text
-    row = r.json()
-    assert row["slug"] == "review-responder"
-    assert row["version"] == "0.1.0"
-    assert row["enabled"] is True
-    bundle = tmp_path / "tenants" / TID / "agents" / "review-responder@0.1.0"
-    assert (bundle / "skill.toml").exists()
-    assert (bundle / "prompt.md").exists()
+    assert r.status_code == 409, r.text
+    assert not (tmp_path / "tenants" / TID / "agents" / "review-responder@0.1.0").exists()
+    listed = {a["slug"]: a for a in c.get("/v1/marketplace/agents", headers=AUTH).json()["agents"]}
+    assert listed["review-responder"]["available"] is False
 
 
 def test_install_unknown_slug_404(client):

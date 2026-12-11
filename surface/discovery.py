@@ -36,6 +36,7 @@ def area(
 ) -> dict[str, Any]:
     from surface.admin import _list_tenant_ids, _load_meta
     from surface.onboard import is_verified
+    from surface.storefront import business_id
 
     box = _parse_bbox(bbox) if bbox else None
     want = vertical.strip().lower()
@@ -60,7 +61,7 @@ def area(
             continue
         out.append({
             "tenant_id": tid,
-            "place_id": str(biz.get("place_id") or f"tenant:{tid}"),
+            "place_id": business_id(tid, biz),
             "name": str(biz.get("name") or meta.get("display_name") or tid),
             "address": str(biz.get("address") or ""),
             "lat": lat,

@@ -17,21 +17,27 @@ Contract (consumer map codes against this shape):
     {
       "tenant_id": "...",
       "business": {
+        "id",                                     # same value as the map pin's place_id
         "name","address","lat","lng","category","phone","website",
         "price_level","summary","hours",
         "rating","user_rating_count",            # live, may be null
         "photos": [{"url","attribution"}]         # proxied, may be []
       } | null,
-      "agents": [{"slug","display_name","vertical"}]
+      "agents": [{"slug","display_name","vertical","allow_guest",
+                  "books"}],                      # books: it can take a booking
+      "faq_questions": ["..."],
+      "page": {"sign","actions","sections"} | null   # tenancy/page.py; null with no business
     }
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import Response
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/v1/tenants", tags=["storefront"])
 
@@ -50,6 +56,27 @@ def _live_details(place_id: str):
     return places.details(place_id)
 
 
+def business_id(tid: str, biz: dict[str, Any]) -> str:
+    """Public id of a tenant's business: its Google place id, or a synthetic
+    one for a manual claim. The map pin (`/v1/places/area`) and the storefront
+    carry the same value, which is how the client matches a picked pin to its
+    storefront."""
+    return str(biz.get("place_id") or f"tenant:{tid}")
+
+
+# A photo the owner added is kept under a name made from what is in it: 16
+# hex characters and the kind of picture.
+PHOTO_NAME = re.compile(r"[0-9a-f]{16}\.(jpg|png|webp)")
+_PHOTO_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+
+
+def own_photos(tid: str, biz: dict[str, Any]) -> list[dict[str, str]]:
+    """The photos the owner added, in the order they added them."""
+    names = biz.get("own_photos") if isinstance(biz.get("own_photos"), list) else []
+    return [{"name": n, "url": f"/v1/tenants/{tid}/media/{n}", "attribution": ""}
+            for n in names if isinstance(n, str) and PHOTO_NAME.fullmatch(n)]
+
+
 def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
     from surface.onboard import is_verified
 
@@ -58,6 +85,7 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
         return None
 
     profile: dict[str, Any] = {f: biz.get(f) for f in _SEED_FIELDS}
+    profile["id"] = business_id(tid, biz)
     # Ownership-proof signal for the customer surface — the trust cue that
     # tells a stranger this business is who it says it is (the moat, made
     # legible exactly where the customer decides whether to book/pay).
@@ -83,23 +111,41 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
         profile.setdefault("rating", None)
         profile.setdefault("user_rating_count", None)
         profile.setdefault("photos", [])
+    # The owner's own photos come first, then the ones on the Google listing.
+    profile["photos"] = [{"url": p["url"], "attribution": ""} for p in own_photos(tid, biz)] + profile["photos"]
 
     return profile
 
 
+def _may_open(meta: dict[str, Any], request: Request, authorization: str) -> bool:
+    """A page is for customers once its claim is approved. Until then it opens
+    only for the people who run the business, and for operators: a claim that
+    nobody has checked must not be able to pass itself off as the business."""
+    from surface.auth_deps import SESSION_COOKIE, is_admin, manages, verify_session_cookie
+    from surface.onboard import is_verified
+
+    if is_verified(meta) or is_admin(request, authorization):
+        return True
+    return manages(meta, verify_session_cookie(request.cookies.get(SESSION_COOKIE, "")))
+
+
 @router.get("/{tid}/storefront")
-def get_storefront(tid: str) -> dict[str, Any]:
+def get_storefront(tid: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
     from surface.admin import _load_meta
     from surface.admin_v2 import _catalog_entry, _agents_dir, _installed_bundles, _read_config
-    from microagents.loader import installed_enabled_slugs
+    from tenancy import page
+    from workflows.activities import agent_slugs
 
     meta = _load_meta(tid)
     if meta is None:
         raise HTTPException(404, f"tenant {tid!r} not found")
+    if not _may_open(meta, request, authorization):
+        raise HTTPException(404, "this page is not live yet")
 
     bundles = _installed_bundles(_agents_dir(tid))
     agents: list[dict[str, Any]] = []
-    for slug in installed_enabled_slugs(tid):
+    # In the order they are tried: the page books with the first that can.
+    for slug in agent_slugs(tid):
         entry = _catalog_entry(slug) or {}
         bundle = bundles.get(slug)
         cfg = _read_config(bundle) if bundle is not None else {}
@@ -110,17 +156,97 @@ def get_storefront(tid: str) -> dict[str, Any]:
             # Booking policy the merchant set — the client uses it to shape the
             # booking UX (e.g. hide guest checkout when the agent forbids it).
             "allow_guest": bool(cfg.get("allow_guest", True)),
+            # The page shows its Book button only when an agent can book.
+            "books": "create_booking" in (entry.get("tools") or []),
         })
 
     faqs = meta.get("faqs") if isinstance(meta.get("faqs"), list) else []
+    business = _business(tid, meta)
     return {
         "tenant_id": tid,
-        "business": _business(tid, meta),
+        "business": business,
+        "page": page.public(meta) if business is not None else None,
         "agents": agents,
         # Curated suggestion chips — questions the enquiry agent can actually
         # answer (from the same Q&A bank). Empty → the client uses its defaults.
         "faq_questions": [str(f.get("q") or "") for f in faqs if f.get("q")],
     }
+
+
+class Seen(BaseModel):
+    kind: str
+
+
+@router.post("/{tid}/seen", status_code=204)
+def post_seen(tid: str, body: Seen) -> Response:
+    """Count one thing a customer did on this business's page: opened it
+    (`view`) or pressed one of its buttons. Feeds the owner's stats. Only the
+    count is kept, per day; nothing about the visitor is."""
+    from surface.admin import _load_meta
+    from tenancy import stats
+
+    if body.kind not in stats.KINDS:
+        raise HTTPException(422, "unknown kind")
+    meta = _load_meta(tid)
+    if meta is None or not isinstance(meta.get("business"), dict):
+        raise HTTPException(404, "no such business")
+    stats.count(tid, body.kind)
+    return Response(status_code=204)
+
+
+@router.get("/{tid}/slots")
+def get_slots(tid: str, date: str, agent: str = "") -> dict[str, Any]:
+    """One day's times for the page's booking screen, each with the places
+    left in it (0: already booked, shown struck out). `agent` picks which of
+    the business's booking agents; the first one when it is not named.
+
+        {"date", "agent", "slots": [{"time": ISO, "left": n}], "deposit_cents", "currency"}
+
+    Times are the business's local clock times. Those that have already
+    passed by the business's own clock are left out.
+    """
+    from services import payments
+    from surface.admin import _load_meta
+    from workflows.activities import booking_slugs, day_slots
+
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        raise HTTPException(422, "date must be YYYY-MM-DD")
+    if _load_meta(tid) is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    slugs = booking_slugs(tid)
+    slug = agent if agent in slugs else (slugs[0] if slugs else "")
+    if not slug:
+        raise HTTPException(404, "this business does not take bookings here")
+    day = day_slots(tid, slug, date)
+    return {
+        "date": date,
+        "agent": slug,
+        "slots": [{"time": t, "left": max(0, n)} for t, n in sorted(day["left"].items())],
+        "deposit_cents": day["deposit_cents"],
+        "currency": payments.default_currency(),
+    }
+
+
+@router.get("/{tid}/media/{name}")
+def get_media(tid: str, name: str) -> Response:
+    """A photo the owner added to their page. Only a photo that is on the
+    business's list is served: not one that was removed, and no other file."""
+    from fastapi.responses import FileResponse
+    from surface.admin import _load_meta
+    from tenancy.factory import for_tenant
+
+    meta = _load_meta(tid) or {}
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    if name not in {p["name"] for p in own_photos(tid, biz)}:
+        raise HTTPException(404, "photo not found")
+    path = for_tenant(tid).home / "media" / name
+    if not path.is_file():
+        raise HTTPException(404, "photo not found")
+    return FileResponse(path, media_type=_PHOTO_TYPES[name.rsplit(".", 1)[1]], headers={
+        # The name is made from the content, so the same name is always the same picture.
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/{tid}/photo/{idx}")

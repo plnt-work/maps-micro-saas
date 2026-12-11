@@ -1,9 +1,12 @@
 """In-process rate limiting — abuse protection for the API + chat channel.
 
-Two guards share one token-bucket implementation:
-  * an HTTP middleware capping requests per client IP, and
-  * a `check()` the WebSocket channel calls per inbound chat message, keyed by
-    (tenant, user, session), so a single connection can't spam the agent loop.
+The guards share one token-bucket implementation:
+  * an HTTP middleware capping requests per client IP,
+  * `chat_allow()`, which the WebSocket channel calls per inbound chat message.
+    It caps one conversation, one caller address across all the conversations
+    it opens, and one business's page per day (a ceiling on what its chat can
+    cost), and
+  * `book_allow()`, a tighter cap per caller address on bookings from a page.
 
 In-process only (a dict of buckets) — fine for a single API instance. A
 multi-instance deploy needs a shared store (Redis); the interface stays the
@@ -73,9 +76,37 @@ _chat_limiter = TokenBuckets(
 )
 
 
-def chat_allow(tenant_id: str, user_id: str, session_id: str) -> bool:
-    """True when this connection may send another chat message right now."""
-    return _chat_limiter.allow(f"{tenant_id}:{user_id}:{session_id}")
+# The session id is chosen by the caller, so the cap above alone would let one
+# machine open a new conversation for every message. These two do not move
+# with it: the caller's address, and the business being talked to.
+_chat_ip_limiter = TokenBuckets(
+    rate=_int_env("PLNT_CLOUD_CHAT_IP_RATE", 60), per=60.0,
+    burst=_int_env("PLNT_CLOUD_CHAT_IP_BURST", 20),
+)
+_chat_day_limiter = TokenBuckets(
+    rate=_int_env("PLNT_CLOUD_CHAT_DAILY", 2000), per=86400.0,
+    burst=_int_env("PLNT_CLOUD_CHAT_DAILY", 2000),
+)
+
+# Bookings from a page: a person books once or twice, a script fills a diary.
+_book_limiter = TokenBuckets(
+    rate=_int_env("PLNT_CLOUD_BOOK_IP_HOURLY", 10), per=3600.0,
+    burst=_int_env("PLNT_CLOUD_BOOK_IP_BURST", 5),
+)
+
+
+def chat_allow(tenant_id: str, user_id: str, session_id: str, client: str = "") -> bool:
+    """True when this conversation may send another chat message right now."""
+    return (
+        _chat_limiter.allow(f"{tenant_id}:{user_id}:{session_id}")
+        and (not client or _chat_ip_limiter.allow(client))
+        and _chat_day_limiter.allow(tenant_id)
+    )
+
+
+def book_allow(client: str) -> bool:
+    """True when this caller address may make another booking right now."""
+    return not client or _book_limiter.allow(client)
 
 
 async def rate_limit_middleware(request, call_next):

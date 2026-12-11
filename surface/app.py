@@ -13,24 +13,33 @@ from fastapi.middleware.cors import CORSMiddleware
 from channels.web_ws import router as web_ws_router
 from surface.admin import router as admin_router
 from surface.admin_v2 import router as admin_v2_router, marketplace_router
-from surface.auth import router as auth_router
-from surface.bookings_v2 import router as bookings_v2_router
 from surface.reservations import router as reservations_router
-from surface.catalogue_admin import router as catalogue_admin_router
 from surface.docs_upload import router as docs_upload_router
 from surface.onboard import router as onboard_router
 from surface.discovery import router as discovery_router
 from surface.payments import router as payments_router
-from surface.push import router as push_router
 from surface.storefront import router as storefront_router
-from surface.venues import router as venues_router
+from surface.web_shell import mount_web, router as web_shell_router, web_dist
 
 
 def create_app() -> FastAPI:
+    from surface.admin import dev_open
+
+    # Sign ins are signed with this secret, and a guest's bookings are found
+    # by an id derived from it. Without it both would be lost at each restart.
+    if not dev_open() and not os.environ.get("PLNT_CLOUD_SESSION_SECRET"):
+        raise RuntimeError(
+            "PLNT_CLOUD_SESSION_SECRET is not set. Set it to a long random value "
+            "(or PLNT_CLOUD_DEV_OPEN=1 on a developer's own machine)."
+        )
+
+    # The list of every route is a developer's tool; the public gets no map of the API.
+    docs = {} if dev_open() else {"docs_url": None, "redoc_url": None, "openapi_url": None}
     app = FastAPI(
         title="plnt-cloud",
         version="0.1.0",
         description="Multi-tenant micro-agent platform — slice 1 surface",
+        **docs,
     )
 
     # CORS allow-list. Comma-separated. Add the Cloudflare tunnel hostname
@@ -52,16 +61,17 @@ def create_app() -> FastAPI:
     from surface.ratelimit import rate_limit_middleware
     app.middleware("http")(rate_limit_middleware)
 
-    @app.get("/")
-    def root() -> dict[str, str]:
-        """Friendly landing for anyone who opens the API host directly — this
-        port is the JSON API, not the web app."""
-        return {
-            "service": "plnt-cloud API",
-            "note": "This is the JSON API. The web app runs at http://localhost:5173/atlas",
-            "health": "/v1/health",
-            "docs": "/docs",
-        }
+    if web_dist() is None:
+        @app.get("/")
+        def root() -> dict[str, str]:
+            """Friendly landing for anyone who opens the API host directly — this
+            port is the JSON API, not the web app."""
+            return {
+                "service": "plnt-cloud API",
+                "note": "This is the JSON API. The web app runs at http://localhost:5173/atlas",
+                "health": "/v1/health",
+                "docs": "/docs",
+            }
 
     @app.get("/v1/health")
     def health() -> dict[str, str]:
@@ -77,17 +87,14 @@ def create_app() -> FastAPI:
     app.include_router(admin_router)
     app.include_router(admin_v2_router)
     app.include_router(marketplace_router)
-    app.include_router(auth_router)
-    app.include_router(bookings_v2_router)
     app.include_router(reservations_router)
-    app.include_router(catalogue_admin_router)
     app.include_router(docs_upload_router)
     app.include_router(discovery_router)
     app.include_router(onboard_router)
     app.include_router(payments_router)
-    app.include_router(push_router)
     app.include_router(storefront_router)
-    app.include_router(venues_router)
+    app.include_router(web_shell_router)
+    mount_web(app)
     return app
 
 

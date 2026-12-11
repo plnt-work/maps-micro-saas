@@ -1,15 +1,19 @@
-"""Customer 'Your bookings' loop — cross-tenant list by email + cancel/refund."""
+"""Customer 'Your bookings' loop — cross-tenant list + cancel/refund, and who
+is allowed to see or cancel a booking."""
 from __future__ import annotations
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+EMAIL = "asha@example.com"
+
 
 @pytest.fixture()
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("PLNT_CLOUD_HOME", str(tmp_path))
     monkeypatch.setenv("PLNT_CLOUD_MEMORY_BACKEND", "stub")
+    monkeypatch.setenv("PLNT_CLOUD_SESSION_SECRET", "test-secret")
     from tenancy import factory as tf
     from workflows import bookings_store as bs
     for m in (tf, bs):
@@ -24,22 +28,30 @@ def _provision(tid: str):
     provision_tenant_record(tid, display_name=tid, extra={"business": {"name": tid}})
 
 
-def _client() -> TestClient:
+def _browser() -> tuple[TestClient, str]:
+    """A fresh browser: its own cookie jar, and the chat user id the server
+    gave it."""
     from surface.reservations import router
     app = FastAPI()
     app.include_router(router)
-    return TestClient(app)
+    c = TestClient(app)
+    return c, c.get("/v1/reservations/identity").json()["user_id"]
 
 
-def _seed(tid: str, bid: str, email: str, **kw):
+def _seed(tid: str, bid: str, user_id: str, email: str = EMAIL, **kw):
+    """A booking as the chat saga writes it: `user_contact` is the chat user id."""
     from workflows.bookings_store import bookings_for
     store = bookings_for(tid)
     store.upsert_confirmed(
         idempotency_key=bid, booking_id=bid, business_id="b",
-        slot="2099-01-01T20:00:00", user_contact="web-x", status="confirmed",
+        slot="2099-01-01T20:00:00", user_contact=user_id, status="confirmed",
         party_size=2, customer_email=email, **kw,
     )
     return store
+
+
+def _listed(c: TestClient, **kw) -> list[str]:
+    return [r["booking_id"] for r in c.get("/v1/reservations", **kw).json()["reservations"]]
 
 
 def test_list_and_cancel_with_refund(home, monkeypatch):
@@ -47,39 +59,87 @@ def test_list_and_cancel_with_refund(home, monkeypatch):
     from workflows.bookings_store import bookings_for
 
     _provision("t1")
-    store = _seed("t1", "bk1", "asha@example.com",
+    c, me = _browser()
+    store = _seed("t1", "bk1", me,
                   deposit_cents=20000, currency="inr",
                   payment_intent_id="pi_1", payment_status="paid")
     store.set_reminder_policy("bk1", reminder_minutes=30, confirm_customer=True,
                               business_name="Leopold Cafe")
-    c = _client()
 
-    res = c.get("/v1/reservations", params={"email": "asha@example.com"}).json()["reservations"]
+    res = c.get("/v1/reservations").json()["reservations"]
     assert len(res) == 1
     assert res[0]["booking_id"] == "bk1" and res[0]["business_name"] == "Leopold Cafe"
     assert res[0]["deposit_cents"] == 20000
 
-    # A different email sees nothing.
-    assert c.get("/v1/reservations", params={"email": "x@example.com"}).json()["reservations"] == []
-
     monkeypatch.setattr(payments, "refund", lambda pid, reason="": {"id": "re_1", "status": "succeeded"})
-    r = c.post("/v1/reservations/t1/bk1/cancel", json={"email": "asha@example.com"})
+    r = c.post("/v1/reservations/t1/bk1/cancel")
     assert r.status_code == 200 and r.json()["refunded"] is True
     b = bookings_for("t1").get("bk1")
     assert b.status == "cancelled" and b.payment_status == "refunded"
 
     # Cancelled → drops off the active list.
-    assert c.get("/v1/reservations", params={"email": "asha@example.com"}).json()["reservations"] == []
+    assert _listed(c) == []
 
 
-def test_cancel_requires_matching_email(home):
+def test_knowing_the_email_is_not_enough(home):
+    """The hole this closes: any stranger could list a customer's bookings in
+    every business, and cancel them, by sending that customer's email."""
+    from workflows.bookings_store import bookings_for
+
     _provision("t1")
-    _seed("t1", "bk2", "me@example.com")
-    c = _client()
-    r = c.post("/v1/reservations/t1/bk2/cancel", json={"email": "intruder@example.com"})
+    _, owner = _browser()
+    _seed("t1", "bk2", owner)
+
+    stranger, _ = _browser()
+    assert _listed(stranger, params={"email": EMAIL}) == []
+    r = stranger.post("/v1/reservations/t1/bk2/cancel", json={"email": EMAIL})
     assert r.status_code == 403
+    assert bookings_for("t1").get("bk2").status == "confirmed"
 
 
-def test_list_requires_valid_email(home):
-    c = _client()
-    assert c.get("/v1/reservations", params={"email": "notanemail"}).status_code == 422
+def test_knowing_the_user_id_is_not_enough(home):
+    """A merchant sees the chat user id of every customer in the console. It
+    must not work as a key to that customer's bookings in other businesses."""
+    from surface.auth_deps import GUEST_COOKIE
+
+    _provision("t1")
+    _, owner = _browser()
+    _seed("t1", "bk3", owner)
+
+    merchant, _ = _browser()
+    merchant.cookies.set(GUEST_COOKIE, owner)
+    assert _listed(merchant, params={"user_id": owner}) == []
+    assert merchant.post("/v1/reservations/t1/bk3/cancel").status_code == 403
+
+
+def test_a_browser_keeps_its_identity_and_two_browsers_differ(home):
+    a, a_id = _browser()
+    _, b_id = _browser()
+    assert a_id != b_id
+    assert a.get("/v1/reservations/identity").json()["user_id"] == a_id
+    # No identity at all: an empty list, never somebody's bookings.
+    from surface.reservations import router
+    app = FastAPI()
+    app.include_router(router)
+    _provision("t1")
+    _seed("t1", "bk4", a_id)
+    assert _listed(TestClient(app)) == []
+
+
+def test_signed_in_email_reaches_bookings_from_another_device(home):
+    """A Google session proves the email, so it lists that email's bookings
+    even in a browser that did not make them."""
+    from surface.auth_deps import SESSION_COOKIE, make_session_cookie
+
+    _provision("t1")
+    _provision("t2")
+    _, phone = _browser()
+    _seed("t1", "bk5", phone)
+    _seed("t2", "bk6", phone, email="someone-else@example.com")
+
+    laptop, _ = _browser()
+    assert _listed(laptop) == []
+    laptop.cookies.set(SESSION_COOKIE, make_session_cookie(EMAIL))
+    assert _listed(laptop) == ["bk5"]
+    assert laptop.post("/v1/reservations/t2/bk6/cancel").status_code == 403
+    assert laptop.post("/v1/reservations/t1/bk5/cancel").status_code == 200

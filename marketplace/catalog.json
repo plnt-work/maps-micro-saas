@@ -3,8 +3,8 @@
     {
       "slug": "booking-restaurant",
       "version": "0.9.1",
-      "display_name": "Table Booking (Restaurant)",
-      "description": "Conversational table booking: resolves the restaurant, checks availability, and confirms a slot after an explicit user yes.",
+      "display_name": "Table bookings",
+      "description": "Takes table bookings in chat and from your page, only at times you are open and have room.",
       "vertical": "restaurant",
       "publisher": "plnt-official",
       "tools": ["check_availability", "create_booking", "cancel_booking"],
@@ -14,8 +14,8 @@
     {
       "slug": "booking-salon",
       "version": "0.9.0",
-      "display_name": "Appointment Booking (Salon & Spa)",
-      "description": "Service-duration-aware appointment booking for salons and spas. Weekly schedule slots instead of nightly tables.",
+      "display_name": "Salon appointments",
+      "description": "Books appointments for the services you offer, with whoever is free at that time.",
       "vertical": "salon,spa",
       "publisher": "plnt-official",
       "tools": ["check_availability", "create_booking", "cancel_booking"],
@@ -25,8 +25,8 @@
     {
       "slug": "intake-clinic",
       "version": "0.1.0",
-      "display_name": "Clinic Intake",
-      "description": "Appointment intake for small clinics: collects reason-for-visit, preferred window, and insurance before booking.",
+      "display_name": "Clinic appointments",
+      "description": "Books appointments and asks what the visit is for, so you know before they arrive.",
       "vertical": "clinic",
       "publisher": "plnt-official",
       "tools": ["check_availability", "create_booking"],
@@ -36,8 +36,8 @@
     {
       "slug": "enquiry-generic",
       "version": "0.1.0",
-      "display_name": "General Enquiries",
-      "description": "Catch-all Q&A over the merchant's business profile and optional uploaded menu / service-list PDF.",
+      "display_name": "Questions and answers",
+      "description": "Answers customers from your profile and your common questions. It does not make up an answer.",
       "vertical": "any",
       "publisher": "plnt-official",
       "tools": [],
@@ -47,13 +47,13 @@
     {
       "slug": "review-responder",
       "version": "0.1.0",
-      "display_name": "Review Responder",
-      "description": "Drafts responses to new reviews for merchant approval. Manually invocable in v1; cron-triggered background delivery is deferred.",
+      "display_name": "Review replies",
+      "description": "Drafts a reply to each customer review, for you to approve before it is posted.",
       "vertical": "any",
       "publisher": "plnt-official",
       "tools": [],
       "default_config": {"tone": "warm, personal, thankful, never defensive"},
-      "available": true
+      "available": false
     }
   ]
 }

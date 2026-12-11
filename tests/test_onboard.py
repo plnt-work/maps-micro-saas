@@ -89,6 +89,12 @@ def test_start_503_without_client_id(client, monkeypatch):
     assert r.json() == {"error": "oauth_not_configured"}
 
 
+def test_the_sign_in_cookie_is_secure_once_the_site_is_https(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("PLNT_CLOUD_PUBLIC_URL", "https://example.test")
+    assert "secure" in _login(c, monkeypatch).headers["set-cookie"].lower()
+
+
 def test_callback_sets_valid_cookie(client, monkeypatch):
     c, _ = client
     r = _login(c, monkeypatch)
@@ -96,7 +102,7 @@ def test_callback_sets_valid_cookie(client, monkeypatch):
     assert "plnt_onboard" in c.cookies
     r = c.get("/v1/onboard/me")
     assert r.status_code == 200
-    assert r.json() == {"email": EMAIL, "tenants": []}
+    assert r.json() == {"email": EMAIL, "tenants": [], "operator": False}
 
 
 def test_callback_bad_state_400(client):
@@ -250,8 +256,27 @@ def test_create_writes_owner_and_business(client, monkeypatch):
     assert meta["business"] == {
         "place_id": "pid-1", "name": "Bakasur Pizza Kitchen",
         "address": "Baner, Pune", "lat": 18.55, "lng": 73.78,
+        "tz": "Asia/Kolkata",
     }
     assert meta["api_key_hash"] and "api_key" not in meta
+
+
+def test_a_claim_keeps_the_zone_of_the_browser_that_made_it(client, monkeypatch):
+    import json
+
+    c, tmp_path = client
+    _login(c, monkeypatch)
+
+    def zone_after(slug: str, tz) -> str:
+        r = c.post("/v1/onboard/create", json={
+            "slug": slug, "place_id": f"pid-{slug}", "name": "Cafe", "address": "Somewhere", "tz": tz})
+        assert r.status_code == 201, r.text
+        return json.loads((tmp_path / "tenants" / slug / "tenant.json").read_text())["business"]["tz"]
+
+    assert zone_after("cafe-dubai", "Asia/Dubai") == "Asia/Dubai"
+    # A browser can send anything; a zone nobody knows is not kept.
+    assert zone_after("cafe-mars", "Mars/Olympus") == "Asia/Kolkata"
+    assert zone_after("cafe-none", None) == "Asia/Kolkata"
 
 
 def test_create_seeds_rich_profile_from_place_details(client, monkeypatch):
@@ -459,7 +484,7 @@ def test_me_lists_owned_tenants(client, monkeypatch):
     assert r.json() == {"email": EMAIL, "tenants": [
         {"tenant_id": "bakasur", "business_name": "Bakasur Pizza Kitchen"},
         {"tenant_id": "bakasur-two", "business_name": "Bakasur Two"},
-    ]}
+    ], "operator": False}
 
 
 # ─────────────────────────────────────────────── ownership verification
@@ -483,11 +508,12 @@ def test_verify_otp_happy_path(client, monkeypatch):
     code = body["dev_code"]  # exposed only because PLNT_CLOUD_DEV_OTP=1
 
     r = c.post("/v1/onboard/tenants/bakasur/verify/confirm", json={"code": code})
-    assert r.status_code == 200 and r.json()["status"] == "verified"
+    # The code confirms the address. It does not make the business theirs.
+    assert r.status_code == 200 and r.json()["status"] == "review"
 
-    # Re-starting is a no-op once verified.
+    # Starting again sends nothing while the claim is being checked.
     r = _start_verify(c)
-    assert r.json()["status"] == "verified" and r.json()["sent"] is False
+    assert r.json()["status"] == "review" and r.json()["sent"] is False
 
 
 def test_verify_wrong_code_rejected(client, monkeypatch):
@@ -501,7 +527,7 @@ def test_verify_wrong_code_rejected(client, monkeypatch):
     assert r.status_code == 400
     # The real code still works after a wrong attempt.
     r = c.post("/v1/onboard/tenants/bakasur/verify/confirm", json={"code": code})
-    assert r.status_code == 200 and r.json()["status"] == "verified"
+    assert r.status_code == 200 and r.json()["status"] == "review"
 
 
 def test_verify_confirm_without_start_409(client, monkeypatch):

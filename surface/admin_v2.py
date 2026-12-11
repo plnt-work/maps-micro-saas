@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, UploadFile, status
+from pydantic import BaseModel, Field, field_validator
 
 from surface.auth_deps import require_admin_or_merchant, require_tenant_access
 
@@ -60,7 +61,10 @@ def _ledger_to_booking(b) -> dict[str, Any]:
         "party_size": b.party_size,
         "customer_name": b.customer_name,
         "customer_email": b.customer_email,
+        "customer_phone": b.customer_phone,
         "vertical": b.vertical,
+        # What the customer told the business (answers to the page's questions).
+        "notes": b.notes,
         # No-show protection — drives the console's Deposit column.
         "deposit_cents": b.deposit_cents,
         "payment_status": b.payment_status,
@@ -81,7 +85,9 @@ def _order_to_booking(order) -> dict[str, Any]:
         "party_size": None,
         "customer_name": None,
         "customer_email": None,
+        "customer_phone": None,
         "vertical": None,
+        "notes": None,
         "deposit_cents": None,
         "payment_status": None,
         "currency": None,
@@ -109,9 +115,24 @@ def _all_bookings(
     return rows
 
 
+def _people(tid: str) -> dict[str, dict[str, str]]:
+    """What the business knows each customer by: the name, email and phone
+    number they gave with a booking, the newest booking first. A visitor who only chatted is not
+    in it. The user id itself is a browser's random id and is never a name."""
+    out: dict[str, dict[str, str]] = {}
+    for b in _all_bookings(tid):
+        who = out.setdefault(str(b["user_id"] or ""), {"name": "", "email": "", "phone": ""})
+        who["name"] = who["name"] or str(b.get("customer_name") or "")
+        who["email"] = who["email"] or str(b.get("customer_email") or "")
+        who["phone"] = who["phone"] or str(b.get("customer_phone") or "")
+    out.pop("", None)
+    return out
+
+
 def _aggregate_sessions(tid: str, user_filter: str | None = None) -> list[dict[str, Any]]:
     from tenancy.audit import read_events
 
+    people = _people(tid)
     by_sid: dict[str, dict[str, Any]] = {}
     for evt in read_events(tid):
         sid = evt.get("session_id")
@@ -128,10 +149,17 @@ def _aggregate_sessions(tid: str, user_filter: str | None = None) -> list[dict[s
             "user_id": uid,
             "business_id": None,
             "message_count": 0,
+            "preview": "",
             "last_message_at": float(ts),
             "started_at": float(ts),
         })
-        row["message_count"] = int(row["message_count"]) + 1
+        # A message is something the customer or the agent said. The steps an
+        # agent takes in between are logged under the same chat and are not.
+        spoke = _transcript_role(str(evt.get("role") or ""))
+        if spoke != "system":
+            row["message_count"] = int(row["message_count"]) + 1
+        if spoke == "user" and evt.get("text") and float(ts) >= float(row["last_message_at"]):
+            row["preview"] = str(evt["text"])
         row["last_message_at"] = max(float(row["last_message_at"]), float(ts))
         row["started_at"] = min(float(row["started_at"]), float(ts))
         if uid and not row["user_id"]:
@@ -140,6 +168,7 @@ def _aggregate_sessions(tid: str, user_filter: str | None = None) -> list[dict[s
     out: list[dict[str, Any]] = []
     for row in by_sid.values():
         row["status"] = _session_status(float(row["last_message_at"]))
+        row.update(people.get(str(row["user_id"]), {"name": "", "email": "", "phone": ""}))
         out.append(row)
     out.sort(key=lambda r: float(r["last_message_at"]), reverse=True)
     return out
@@ -243,7 +272,7 @@ def _totals_7d(tid: str, since: float) -> dict[str, int]:
 
 
 def _today_overview(tid: str, today_iso: str) -> dict[str, Any]:
-    """Confirmed bookings whose slot falls on today's UTC date."""
+    """Confirmed bookings whose slot falls on the business's own date today."""
     rows = [
         b for b in _all_bookings(tid, status_="confirmed")
         if _slot_date(str(b["slot"])) == today_iso
@@ -299,6 +328,133 @@ def list_bookings(
     if limit is not None:
         rows = rows[:limit]
     return {"bookings": rows, "total": total}
+
+
+_SLOT_RE = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$"
+_FULL = "That time is full, or has passed. Pick another."
+
+
+class BookingAdd(BaseModel):
+    """A booking the business takes itself: someone rang, or walked in."""
+    slot: str = Field(pattern=_SLOT_RE)
+    name: str = Field(min_length=1, max_length=80)
+    phone: str = ""
+    service: str = Field(default="", max_length=80)
+    note: str = Field(default="", max_length=300)
+    party_size: int = Field(default=0, ge=0, le=99)
+
+
+class BookingMove(BaseModel):
+    slot: str = Field(pattern=_SLOT_RE)
+
+
+class BookingNoShow(BaseModel):
+    no_show: bool
+
+
+def _standing_booking(tid: str, bid: str):
+    from workflows.bookings_store import bookings_for
+
+    b = bookings_for(tid).get(bid)
+    if b is None:
+        raise HTTPException(404, "booking not found")
+    return b
+
+
+@router.post("/tenants/{tid}/bookings", status_code=201)
+def add_booking(tid: str, body: BookingAdd) -> dict[str, Any]:
+    """Write a booking the business took itself into the same ledger as the
+    ones customers make, so the time is no longer offered to anyone else."""
+    import secrets
+    from surface.admin import _load_meta
+    from tenancy import page
+    from workflows.activities import booking_slugs, slot_capacity
+    from workflows.bookings_store import SlotFull, bookings_for
+    from workflows.saga_booking import deterministic_booking_id
+
+    if _load_meta(tid) is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(422, "a booking needs the customer's name")
+    phone = ""
+    if body.phone.strip():
+        try:
+            phone = page.booking_phone(body.phone)
+        except page.PageError as e:
+            raise HTTPException(422, str(e)) from e
+    service, note = " ".join(body.service.split()), " ".join(body.note.split())
+    key = f"owner:{secrets.token_hex(8)}"
+    booking_id = deterministic_booking_id(key)
+    slugs = booking_slugs(tid)
+    try:
+        bookings_for(tid).upsert_confirmed(
+            idempotency_key=key, booking_id=booking_id, business_id=tid, slot=body.slot,
+            # One customer per phone number: the same caller is the same person.
+            user_contact=f"tel:{phone}" if phone else f"walkin:{booking_id}",
+            party_size=body.party_size or None, customer_name=name, customer_phone=phone or None,
+            notes="\n".join(filter(None, [f"For: {service}" if service else "", note])) or None,
+            vertical=str((_catalog_entry(slugs[0]) or {}).get("vertical") or "").split(",")[0] if slugs else None,
+            capacity=slot_capacity(tid, body.slot),
+        )
+    except SlotFull as e:
+        raise HTTPException(409, _FULL) from e
+    return _ledger_to_booking(bookings_for(tid).get(booking_id))
+
+
+@router.post("/tenants/{tid}/bookings/{bid}/cancel")
+def cancel_booking(tid: str, bid: str) -> dict[str, Any]:
+    """Cancel a booking as the business. A paid deposit goes back to the
+    customer, and they are told by email when the business has one for them."""
+    from surface.reservations import cancel_booking as cancel
+
+    return cancel(tid, _standing_booking(tid, bid), by="business")
+
+
+@router.post("/tenants/{tid}/bookings/{bid}/move")
+async def move_booking(tid: str, bid: str, body: BookingMove) -> dict[str, Any]:
+    """Move a booking to another time that is free. The customer is told by
+    email, and their reminder is set again for the new time."""
+    from services import email
+    from surface.payments import schedule_reminder
+    from surface.reservations import _business_name
+    from workflows.activities import _fmt_slot, booking_slugs, day_slots, slot_capacity
+    from workflows.bookings_store import SlotFull, bookings_for
+
+    b = _standing_booking(tid, bid)
+    try:
+        moved = bookings_for(tid).move(bid, body.slot, capacity=slot_capacity(tid, body.slot))
+    except SlotFull as e:
+        raise HTTPException(409, _FULL) from e
+    if moved == "not_standing":
+        raise HTTPException(409, "A cancelled booking cannot be moved.")
+    name = b.business_name or _business_name(tid)
+    if b.customer_email and body.slot != b.slot:
+        email.send_email(
+            to=b.customer_email,
+            subject=f"Your booking at {name} has moved",
+            body=(f"{name} has moved your booking from {_fmt_slot(b.slot)} to {_fmt_slot(body.slot)}.\n\n"
+                  "If the new time does not suit you, reply to them or cancel from their page."),
+        )
+    slugs = booking_slugs(tid)
+    minutes = b.reminder_minutes or (day_slots(tid, slugs[0], body.slot[:10])["reminder_minutes"] if slugs else 0)
+    if minutes and b.status == "confirmed":
+        await schedule_reminder(tid, bid, body.slot, int(minutes), name)
+    return _ledger_to_booking(bookings_for(tid).get(bid))
+
+
+@router.post("/tenants/{tid}/bookings/{bid}/no-show")
+def mark_no_show(tid: str, bid: str, body: BookingNoShow) -> dict[str, Any]:
+    """Record that the customer did not come, or take that back."""
+    from tenancy import clock
+    from workflows.bookings_store import bookings_for
+
+    b = _standing_booking(tid, bid)
+    if body.no_show and b.slot > clock.now_iso(tid):
+        raise HTTPException(409, "This booking has not happened yet.")
+    if bookings_for(tid).mark_no_show(bid, body.no_show) == "not_standing":
+        raise HTTPException(409, "Only a confirmed booking can be marked as a no show.")
+    return _ledger_to_booking(bookings_for(tid).get(bid))
 
 
 @router.get("/tenants/{tid}/sessions")
@@ -373,17 +529,125 @@ def get_overview(tid: str) -> dict[str, Any]:
     A fresh tenant returns zeros/empty lists (the frontend renders empty
     states); an unknown tenant 404s."""
     from surface.admin import _load_meta
+    from tenancy import clock
 
     if _load_meta(tid) is None:
         raise HTTPException(404, f"tenant {tid!r} not found")
 
     since = time.time() - _WEEK_SECONDS
-    today_iso = datetime.now(timezone.utc).date().isoformat()
+    today_iso = clock.now(tid).date().isoformat()
     return {
         "today": _today_overview(tid, today_iso),
         "agents": _agents_overview(tid, since),
         "needs_attention": _needs_attention(tid, since),
         "totals": _totals_7d(tid, since),
+    }
+
+
+# ─────────────────────────────────────────────────────────── stats
+
+
+def _service_of(notes: str | None) -> str:
+    """The service a booking was for: the "For: ..." line the page's booking
+    screen writes into its notes. Empty when there is none."""
+    for line in (notes or "").splitlines():
+        if line.startswith("For: "):
+            return line[5:].strip()
+    return ""
+
+
+@router.get("/tenants/{tid}/stats")
+def get_stats(tid: str, days: int = 30) -> dict[str, Any]:
+    """The numbers on the owner's dashboard, for the last `days` days ending
+    today: per day series (page views, bookings made, chats started), this
+    week against the week before, what customers pressed on the page, the
+    next bookings, and the services booked most.
+
+    Days are the business's own calendar days. A tenant with nothing yet
+    gets zeros and empty lists, never an error."""
+    from datetime import timedelta
+    from surface.admin import _load_meta
+    from tenancy import clock, stats
+    from workflows.bookings_store import bookings_for
+
+    if _load_meta(tid) is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    days = max(14, min(int(days), 90))
+    zone = clock.zone(tid)
+    today = clock.now(tid).date()
+    span = [(today - timedelta(days=n)).isoformat() for n in range(days - 1, -1, -1)]
+    index = {d: i for i, d in enumerate(span)}
+
+    def day_of(ts: float) -> str:
+        return datetime.fromtimestamp(float(ts), zone).date().isoformat()
+
+    counted = stats.daily(tid, span[0])
+    views = [counted.get(d, {}).get("view", 0) for d in span]
+    taps_by_day = [sum(n for k, n in counted.get(d, {}).items() if k != "view") for d in span]
+
+    since_ts = datetime.combine(today - timedelta(days=days - 1), datetime.min.time(), zone).timestamp()
+    ledger, _ = bookings_for(tid).list_all(since=since_ts)
+    made = [0] * days
+    services: dict[str, int] = {}
+    people_by_day: list[set[str]] = [set() for _ in span]
+    for b in ledger:
+        i = index.get(day_of(b.created_at))
+        if i is None:
+            continue
+        made[i] += 1
+        if b.user_contact:
+            people_by_day[i].add(b.user_contact)
+        service = _service_of(b.notes)
+        if service and b.status != "cancelled":
+            services[service] = services.get(service, 0) + 1
+
+    chats = [0] * days
+    for s in _aggregate_sessions(tid):
+        i = index.get(day_of(s["started_at"]))
+        if i is None:
+            continue
+        chats[i] += 1
+        if s.get("user_id"):
+            people_by_day[i].add(str(s["user_id"]))
+
+    def week(series: list[int], back: int) -> int:
+        """The sum of a 7 day window ending `back` days before today."""
+        end = days - back
+        return sum(series[max(0, end - 7):end])
+
+    def people(back: int) -> int:
+        end = days - back
+        return len(set().union(*people_by_day[max(0, end - 7):end]))
+
+    week_keys = {k: sum(counted.get(d, {}).get(k, 0) for d in span[-7:]) for k in stats.KINDS if k != "view"}
+
+    now_iso = clock.now_iso(tid)
+    holding, _ = bookings_for(tid).list_all()
+    upcoming = sorted(
+        (b for b in holding if b.status in ("confirmed", "pending_payment") and b.slot >= now_iso),
+        key=lambda b: b.slot,
+    )
+    return {
+        "days": span,
+        "views": views,
+        "bookings": made,
+        "chats": chats,
+        "this_week": {"views": week(views, 0), "taps": week(taps_by_day, 0), "bookings": week(made, 0),
+                      "chats": week(chats, 0), "customers": people(0)},
+        "last_week": {"views": week(views, 7), "taps": week(taps_by_day, 7), "bookings": week(made, 7),
+                      "chats": week(chats, 7), "customers": people(7)},
+        # What customers pressed on the page in the last 7 days, by button.
+        "taps": week_keys,
+        "upcoming_total": len(upcoming),
+        "upcoming": [{
+            "booking_id": b.booking_id,
+            "slot": b.slot,
+            "name": b.customer_name or b.customer_email or "",
+            "service": _service_of(b.notes),
+            "status": b.status,
+        } for b in upcoming[:8]],
+        "top_services": [{"name": k, "count": v}
+                         for k, v in sorted(services.items(), key=lambda kv: (-kv[1], kv[0]))[:6]],
     }
 
 
@@ -401,13 +665,65 @@ class BusinessPatch(BaseModel):
     summary: str | None = None
     price_level: str | None = None
     hours: dict[str, Any] | None = None
+    # The time zone its booking times are in ("Asia/Kolkata").
+    tz: str | None = None
+    # Days it is closed and takes no bookings ("2026-12-25").
+    closed_dates: list[str] | None = None
+    # The week's opening hours as an owner sets them: day → [[from, until]],
+    # times as "HH:MM". Kept on the profile in Google's shape (`hours`).
+    open_hours: dict[str, list[list[str]]] | None = None
+
+    @field_validator("open_hours")
+    @classmethod
+    def _a_week_that_makes_sense(cls, v: dict[str, list[list[str]]] | None) -> dict[str, list[list[str]]] | None:
+        import re
+
+        if v is None:
+            return v
+        for day, spans in v.items():
+            if day not in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+                raise ValueError(f"{day!r} is not a day of the week")
+            if len(spans) > 4:
+                raise ValueError("too many opening times in one day")
+            last_end = ""
+            for span in sorted(spans):
+                if len(span) != 2 or not all(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in span):
+                    raise ValueError("times are written like 09:30")
+                if span[0] >= span[1]:
+                    raise ValueError("a day must close after it opens")
+                if span[0] < last_end:
+                    raise ValueError("two opening times in one day overlap")
+                last_end = span[1]
+        return v
+
+    @field_validator("tz")
+    @classmethod
+    def _known_zone(cls, v: str | None) -> str | None:
+        from tenancy import clock
+
+        if v is not None and not clock.valid_tz(v):
+            raise ValueError("not a time zone, for example Asia/Kolkata")
+        return v
+
+    @field_validator("closed_dates")
+    @classmethod
+    def _real_days(cls, v: list[str] | None) -> list[str] | None:
+        from datetime import date
+
+        if v is None:
+            return v
+        if len(v) > 366:
+            raise ValueError("too many days")
+        for d in v:
+            date.fromisoformat(d)  # raises ValueError on anything that is not a day
+        return sorted(set(v))
 
 
 # Merchant-editable profile fields (the Google-owned rating/photos are never
 # stored, so they're not patchable here).
 _BUSINESS_PATCH_FIELDS = (
     "lat", "lng", "address", "name", "category",
-    "phone", "website", "summary", "price_level", "hours",
+    "phone", "website", "summary", "price_level", "hours", "tz", "closed_dates",
 )
 
 
@@ -419,6 +735,9 @@ def get_business(tid: str) -> dict[str, Any]:
     from surface.admin import _load_meta
 
     from surface.onboard import verification_status
+    from tenancy import clock
+    from tenancy.page import kind_of
+    from workflows.activities import _hours_from_profile, closed_dates
 
     meta = _load_meta(tid)
     if meta is None:
@@ -430,11 +749,18 @@ def get_business(tid: str) -> dict[str, Any]:
         "lat": biz.get("lat"),
         "lng": biz.get("lng"),
         "category": biz.get("category"),
+        # What the category makes it (restaurant, clinic, salon, ...), which
+        # decides the agents it is offered.
+        "kind": kind_of(meta),
         "phone": biz.get("phone"),
         "website": biz.get("website"),
         "summary": biz.get("summary"),
         "price_level": biz.get("price_level"),
         "hours": biz.get("hours"),
+        # The same hours as an owner edits them: day → [[from, until]].
+        "open_hours": _hours_from_profile(biz),
+        "tz": clock.zone_of(meta).key,
+        "closed_dates": closed_dates(biz),
         # Go-live gate: a claimed business is a draft until the merchant
         # publishes it. Only published tenants appear in public map discovery.
         "published": bool(meta.get("published")),
@@ -481,6 +807,135 @@ def put_faqs(tid: str, body: FaqsPut) -> dict[str, Any]:
     return {"faqs": cleaned}
 
 
+# ─────────────────────────────────────────────────────────── page
+
+
+class PageOps(BaseModel):
+    # The page version these changes were made against.
+    version: int
+    ops: list[dict[str, Any]]
+
+
+# Read, check the version, write: one request at a time, or two changes made
+# against the same version would both pass the check.
+_PAGE_LOCK = threading.Lock()
+
+
+@router.get("/tenants/{tid}/page")
+def get_page(tid: str) -> dict[str, Any]:
+    """The business page as its owner edits it, with the list of what a page
+    may hold (section kinds, button kinds, sign colours)."""
+    from surface.admin import _load_meta
+    from tenancy import page
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    return {"page": page.view(meta), "registry": page.registry()}
+
+
+@router.post("/tenants/{tid}/page/ops")
+def post_page_ops(tid: str, body: PageOps) -> dict[str, Any]:
+    """Change the page. All of `ops` apply or none do: 422 names the change
+    that was refused, 409 means the page moved on since `version`."""
+    from surface.admin import _load_meta, _save_meta
+    from tenancy import page
+
+    with _PAGE_LOCK:
+        meta = _load_meta(tid)
+        if meta is None:
+            raise HTTPException(404, f"tenant {tid!r} not found")
+        try:
+            meta = page.apply_ops(meta, body.ops, body.version)
+        except page.PageStale as e:
+            raise HTTPException(409, str(e))
+        except page.PageError as e:
+            raise HTTPException(422, str(e))
+        _save_meta(tid, meta)
+    return {"page": page.view(meta)}
+
+
+class HelperTurn(BaseModel):
+    who: str
+    text: str
+
+
+class HelperAsk(BaseModel):
+    message: str
+    history: list[HelperTurn] = []
+
+
+def _helper_reply(tid: str, meta: dict[str, Any], body: HelperAsk, refused: str = "") -> dict[str, Any]:
+    """One call to the page-helper skill: its `{say, ops}`, or {} when the
+    model gave nothing back."""
+    from microagents.agent_loop import run_skill
+    from microagents.loader import load_skill
+    from tenancy import page
+    from tenancy.context import TenantContext
+
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    current = page.view(meta)
+    result = run_skill(
+        load_skill("page-helper"),
+        ctx=TenantContext(tid, "owner", "page-helper"),
+        inputs={
+            "message": body.message.strip()[:1000],
+            "page": {k: current[k] for k in ("sign", "actions", "sections")},
+            "kinds": page.registry(),
+            "business": {"name": biz.get("name"), "category": biz.get("category")},
+            "history": [{"who": t.who[:10], "text": t.text[:500]} for t in body.history[-8:]],
+            "refused": refused,
+        },
+    )
+    return result.output if isinstance(result.output, dict) and not result.error else {}
+
+
+@router.post("/tenants/{tid}/page/helper")
+def ask_page_helper(tid: str, body: HelperAsk) -> dict[str, Any]:
+    """Ask the helper for a change to the page, in the owner's own words.
+
+    Nothing is saved here. The answer is the helper's reply and, when it has a
+    change to offer, a proposal: the operations, the page version they were
+    checked against, and one plain line per operation written by this server
+    from the operations themselves. The owner applies it through
+    `POST .../page/ops`, the same door the editor uses.
+
+    A proposal the page would refuse never reaches the owner: the helper gets
+    the reason and one more try, and after that the owner is told why.
+    """
+    from surface.admin import _load_meta
+    from tenancy import page
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    if not body.message.strip():
+        raise HTTPException(422, "say what you would like to change")
+    version = page.view(meta)["version"]
+
+    refused = ""
+    for _ in range(2):
+        out = _helper_reply(tid, meta, body, refused)
+        if not out:
+            raise HTTPException(503, "The helper cannot answer right now. You can still make the change by hand.")
+        say = str(out.get("say") or "").strip()
+        ops = out.get("ops") if isinstance(out.get("ops"), list) else []
+        if not ops:
+            return {"say": say or "Tell me what you would like to change on your page.", "proposal": None}
+        try:
+            page.apply_ops(meta, ops, version)
+        except page.PageError as e:
+            refused = str(e)
+            continue
+        return {"say": say or "Here is what I would change.",
+                "proposal": {"version": version, "ops": ops, "changes": page.describe_ops(meta, ops)}}
+    return {
+        "say": f"I could not turn that into a change your page can take ({refused}). "
+               "Try saying it another way, or make the change by hand.",
+        "proposal": None,
+    }
+
+
 class PublishPatch(BaseModel):
     published: bool
 
@@ -519,9 +974,184 @@ def patch_business(tid: str, body: BusinessPatch) -> dict[str, Any]:
         value = getattr(body, field)
         if value is not None:
             business[field] = value
+    if body.open_hours is not None:
+        from workflows.activities import profile_hours
+        business["hours"] = profile_hours(body.open_hours)
     meta["business"] = business
     _save_meta(tid, meta)
-    return business
+    # The same record a read returns. The dashboard keeps what comes back, and
+    # one without `published` would have it show a live business as a draft.
+    return get_business(tid)
+
+
+# ─────────────────────────────────────────────────────────── photos
+
+_PHOTO_MAX_BYTES = 5 * 1024 * 1024
+_PHOTO_MAX = 12
+
+
+def _photo_kind(data: bytes) -> str | None:
+    """jpg, png or webp, told from the first bytes of the file itself. What
+    the upload calls itself is not trusted: a page of script can be named
+    photo.jpg."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _photos(tid: str) -> dict[str, Any]:
+    from surface.admin import _load_meta
+    from surface.storefront import own_photos
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    return {"photos": [{"name": p["name"], "url": p["url"]} for p in own_photos(tid, biz)], "max": _PHOTO_MAX}
+
+
+@router.get("/tenants/{tid}/photos")
+def list_photos(tid: str) -> dict[str, Any]:
+    """The photos the owner has added to their page."""
+    return _photos(tid)
+
+
+@router.post("/tenants/{tid}/photos", status_code=201)
+async def add_photo(tid: str, file: UploadFile) -> dict[str, Any]:
+    """Add one of the owner's own photos to their page. It shows before the
+    photos on the business's Google listing."""
+    import hashlib
+    from surface.admin import _load_meta, _save_meta
+    from surface.storefront import own_photos
+    from tenancy.factory import for_tenant
+
+    meta = _load_meta(tid)
+    if meta is None or not isinstance(meta.get("business"), dict):
+        raise HTTPException(404, "this business has no page yet")
+    data = await file.read(_PHOTO_MAX_BYTES + 1)
+    if len(data) > _PHOTO_MAX_BYTES:
+        raise HTTPException(413, "A photo can be up to 5 MB. Try a smaller one.")
+    kind = _photo_kind(data)
+    if kind is None:
+        raise HTTPException(415, "That is not a photo we can show. Use a JPEG, PNG or WebP picture.")
+    name = f"{hashlib.sha1(data).hexdigest()[:16]}.{kind}"
+    names = [p["name"] for p in own_photos(tid, meta["business"])]
+    if name not in names:
+        if len(names) >= _PHOTO_MAX:
+            raise HTTPException(409, f"You can have up to {_PHOTO_MAX} photos. Remove one first.")
+        media = for_tenant(tid).home / "media"
+        media.mkdir(parents=True, exist_ok=True)
+        (media / name).write_bytes(data)
+        meta["business"]["own_photos"] = [*names, name]
+        _save_meta(tid, meta)
+    return _photos(tid)
+
+
+@router.delete("/tenants/{tid}/photos/{name}")
+def remove_photo(tid: str, name: str) -> dict[str, Any]:
+    """Take one of the owner's photos off their page."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.storefront import own_photos
+    from tenancy.factory import for_tenant
+
+    meta = _load_meta(tid)
+    if meta is None or not isinstance(meta.get("business"), dict):
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    names = [p["name"] for p in own_photos(tid, meta["business"])]
+    if name not in names:
+        raise HTTPException(404, "photo not found")
+    meta["business"]["own_photos"] = [n for n in names if n != name]
+    _save_meta(tid, meta)
+    (for_tenant(tid).home / "media" / name).unlink(missing_ok=True)
+    return _photos(tid)
+
+
+class PeoplePut(BaseModel):
+    emails: list[str] = Field(max_length=10)
+
+    @field_validator("emails")
+    @classmethod
+    def _addresses(cls, v: list[str]) -> list[str]:
+        import re
+
+        out: list[str] = []
+        for raw in v:
+            email = raw.strip().lower()
+            if not re.fullmatch(r"[^@\s|]+@[^@\s|]+\.[^@\s|]+", email):
+                raise ValueError(f"{raw.strip() or 'that'} is not an email address")
+            if email not in out:
+                out.append(email)
+        return out
+
+
+def _is_owner(meta: dict[str, Any], request: Request, authorization: str) -> bool:
+    """Whether the caller is the business's owner, or an operator: the two who
+    decide who else runs it, and who may delete it."""
+    from surface.auth_deps import SESSION_COOKIE, is_admin, verify_session_cookie
+
+    if is_admin(request, authorization):
+        return True
+    email = verify_session_cookie(request.cookies.get(SESSION_COOKIE, ""))
+    return bool(email) and email == str(meta.get("owner_email") or "")
+
+
+def _people_of(meta: dict[str, Any], request: Request, authorization: str) -> dict[str, Any]:
+    staff = meta.get("staff_emails")
+    return {
+        "owner": str(meta.get("owner_email") or ""),
+        "people": list(staff) if isinstance(staff, list) else [],
+        # Whether the one asking may change the list.
+        "can_change": _is_owner(meta, request, authorization),
+    }
+
+
+@router.get("/tenants/{tid}/people")
+def get_people(tid: str, request: Request, authorization: str = Header(default="")) -> dict[str, Any]:
+    """Who can sign in to run this business: its owner, and the people the
+    owner has added. They sign in with the Google account of that address."""
+    from surface.admin import _load_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    return _people_of(meta, request, authorization)
+
+
+@router.put("/tenants/{tid}/people")
+def put_people(
+    tid: str, body: PeoplePut, request: Request, authorization: str = Header(default=""),
+) -> dict[str, Any]:
+    """Set who else runs the business. Only its owner (or an operator) may:
+    someone who was added cannot add others, or take the owner's place."""
+    from surface.admin import _load_meta, _save_meta
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    if not _is_owner(meta, request, authorization):
+        raise HTTPException(403, "only the owner can change who runs the business")
+    meta["staff_emails"] = [e for e in body.emails if e != str(meta.get("owner_email") or "")]
+    _save_meta(tid, meta)
+    return _people_of(meta, request, authorization)
+
+
+@router.delete("/tenants/{tid}", status_code=204)
+def delete_business(tid: str, request: Request, authorization: str = Header(default="")) -> None:
+    """Delete a business and everything it holds: its page, bookings, chats
+    and customers. For its owner or an operator. Someone the owner has added
+    to help run it cannot delete it."""
+    from surface.admin import _load_meta, delete_tenant
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    if not _is_owner(meta, request, authorization):
+        raise HTTPException(403, "only the owner can delete the business")
+    delete_tenant(tid)
 
 
 # ─────────────────────────────────────────────────────────── notifications
@@ -539,10 +1169,16 @@ def list_notifications(
 ) -> dict[str, Any]:
     from tenancy.notifications import list_notifications as feed_list, unread_count
 
-    return {
-        "notifications": feed_list(tid, limit=limit, unread_only=unread),
-        "unread_count": unread_count(tid),
-    }
+    # A notice about a booking is read by a person. Give it who booked and for
+    # when, so the dashboard has no reason to show the booking's id.
+    entries = feed_list(tid, limit=limit, unread_only=unread)
+    bookings = {b["booking_id"]: b for b in _all_bookings(tid)}
+    for e in entries:
+        b = bookings.get(str((e.get("data") or {}).get("booking_id") or ""))
+        e["booking"] = b and {
+            "name": b["customer_name"] or b["customer_email"] or "", "slot": b["slot"],
+        }
+    return {"notifications": entries, "unread_count": unread_count(tid)}
 
 
 @router.post("/tenants/{tid}/notifications/read")
@@ -597,6 +1233,9 @@ def list_users(tid: str) -> dict[str, list[dict[str, Any]]]:
         row["first_seen"] = min(float(row["first_seen"]), created)
         row["last_seen"] = max(float(row["last_seen"]), created)
 
+    people = _people(tid)
+    for uid, row in per_user.items():
+        row.update(people.get(uid, {"name": "", "email": "", "phone": ""}))
     users = sorted(per_user.values(), key=lambda r: float(r["last_seen"]), reverse=True)
     return {"users": users}
 
@@ -605,7 +1244,8 @@ def list_users(tid: str) -> dict[str, list[dict[str, Any]]]:
 def get_user(tid: str, uid: str) -> dict[str, Any]:
     bookings = _all_bookings(tid, user_id=uid)
     sessions = _aggregate_sessions(tid, user_filter=uid)
-    return {"user_id": uid, "bookings": bookings, "sessions": sessions}
+    return {"user_id": uid, **_people(tid).get(uid, {"name": "", "email": "", "phone": ""}),
+            "bookings": bookings, "sessions": sessions}
 
 
 @router.delete("/tenants/{tid}/users/{uid}", status_code=status.HTTP_200_OK)
@@ -667,6 +1307,18 @@ def _config_schema(slug: str) -> dict[str, Any]:
     return schema if isinstance(schema, dict) else {}
 
 
+def _offered_schema(slug: str) -> dict[str, Any]:
+    """An agent's settings as an owner is offered them. A deposit is left out
+    while the service takes no payments: it would be set on the form and never
+    collected."""
+    from services import payments
+
+    schema = _config_schema(slug)
+    if payments.is_enabled():
+        return schema
+    return {k: f for k, f in schema.items() if not (isinstance(f, dict) and f.get("type") == "money")}
+
+
 # Catalog is not per-tenant; the merchant Console's Agents tab needs it,
 # so any signed-in merchant session passes alongside the admin bearer.
 marketplace_router = APIRouter(
@@ -688,7 +1340,7 @@ def marketplace_agents(vertical: str | None = None) -> dict[str, list[dict[str, 
         ]
     # Attach each bundle's config_schema so the frontend can render an install
     # form. Sourced from skill.toml, not the catalog JSON (single source).
-    agents = [{**a, "config_schema": _config_schema(str(a.get("slug") or ""))} for a in agents]
+    agents = [{**a, "config_schema": _offered_schema(str(a.get("slug") or ""))} for a in agents]
     return {"agents": agents}
 
 

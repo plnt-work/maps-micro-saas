@@ -30,7 +30,8 @@ def _client() -> TestClient:
 
 def _provision(tid: str):
     from surface.admin import provision_tenant_record
-    provision_tenant_record(tid, display_name=tid, extra={"business": {"name": tid}})
+    provision_tenant_record(tid, display_name=tid, extra={
+        "business": {"name": tid}, "verification": {"status": "verified"}})
 
 
 def test_faqs_put_get_and_clean(home):

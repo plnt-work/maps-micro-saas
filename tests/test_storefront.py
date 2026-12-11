@@ -39,7 +39,8 @@ def client(tmp_path, monkeypatch):
 
 def _provision(business: dict | None):
     from surface.admin import provision_tenant_record
-    extra = {"owner_email": "m@x.com"}
+    # Approved: these tests are about what a customer is shown.
+    extra = {"owner_email": "m@x.com", "verification": {"status": "verified"}}
     if business is not None:
         extra["business"] = business
     provision_tenant_record(TID, display_name="Bakasur", extra=extra)
@@ -61,7 +62,7 @@ def test_storefront_business_and_no_agents(client):
     assert r.status_code == 200
     body = r.json()
     assert body["tenant_id"] == TID
-    assert set(body) == {"tenant_id", "business", "agents", "faq_questions"}
+    assert set(body) == {"tenant_id", "business", "agents", "faq_questions", "page"}
     biz = body["business"]
     # Rich hybrid profile: merchant-editable seed + live Google fields. With no
     # Places key in tests, live fields degrade to null/empty (not fabricated).
@@ -101,6 +102,30 @@ def test_storefront_merges_live_google_fields(client, monkeypatch):
     assert biz["photos"] == [{"url": f"/v1/tenants/{TID}/photo/0", "attribution": "A"}]
 
 
+@pytest.mark.parametrize("place_id, expected", [
+    ("gp1", "gp1"),                # claimed from Google
+    (None, f"tenant:{TID}"),       # manual claim: no Google place id
+])
+def test_storefront_business_id_matches_its_map_pin(client, place_id, expected):
+    """The map page matches a picked pin to its storefront by this id. A
+    storefront with no id, or one computed differently from the pin's, leaves
+    the picked business showing as a different one from its pin."""
+    c, _ = client
+    _provision({"place_id": place_id, "name": "Bakasur", "address": "12 MG Rd",
+                "lat": 1.0, "lng": 2.0})
+    from surface.admin import _load_meta, _save_meta
+    from surface.discovery import area
+    meta = _load_meta(TID)
+    meta["published"] = True
+    meta["verification"] = {"status": "verified", "method": "email"}
+    _save_meta(TID, meta)
+
+    pins = area(bbox="", vertical="", limit=200)["businesses"]
+    pin = next(b for b in pins if b["tenant_id"] == TID)
+    biz = c.get(f"/v1/tenants/{TID}/storefront").json()["business"]
+    assert biz["id"] == pin["place_id"] == expected
+
+
 def test_storefront_null_business(client):
     c, _ = client
     _provision(None)
@@ -122,9 +147,10 @@ def test_storefront_lists_enabled_agents_only(client):
     agents = r.json()["agents"]
     assert len(agents) == 1
     a = agents[0]
-    assert set(a) == {"slug", "display_name", "vertical", "allow_guest"}
+    assert set(a) == {"slug", "display_name", "vertical", "allow_guest", "books"}
     assert a["slug"] == "booking-restaurant"
-    assert a["display_name"] == "Table Booking (Restaurant)"
+    assert a["books"] is True  # it holds the create_booking tool
+    assert a["display_name"] == "Table bookings"
     assert a["vertical"] == "restaurant"
     assert a["allow_guest"] is True  # default — merchant hasn't forbidden guests
 

@@ -22,9 +22,12 @@ from surface.admin import _list_tenant_ids, _load_meta, provision_tenant_record
 from surface.auth_deps import (
     SESSION_COOKIE,
     SESSION_TTL,
+    is_operator,
     make_session_cookie,
+    manages,
     require_onboard_session,
     require_owned,
+    secure_cookies,
 )
 
 
@@ -40,7 +43,14 @@ OAUTH_SCOPES = "openid email profile"
 STATE_TTL = 600
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,40}$")
-RESERVED_SLUGS = {"demo", "admin", "api", "www", "docs", "console"}
+# Names a business cannot take as its link, because the link is a path on the
+# site (example.com/<slug>): the web app's own screens, the API, the files the
+# site serves, and a few names kept back for the service itself.
+RESERVED_SLUGS = {
+    "atlas", "console", "onboard", "operator", "your-page", "privacy", "terms",
+    "v1", "assets", "sitemap", "robots", "favicon",
+    "demo", "admin", "api", "www", "docs", "help", "about", "login", "signup", "app",
+}
 DEFAULT_AGENT_SLUG = "booking-restaurant"
 
 GOOGLE_GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
@@ -149,6 +159,7 @@ def google_callback(code: str = "", state: str = "") -> Any:
         max_age=SESSION_TTL,
         httponly=True,
         samesite="lax",
+        secure=secure_cookies(),
     )
     return resp
 
@@ -268,6 +279,9 @@ class CreateRequest(BaseModel):
     address: str
     lat: float | None = None
     lng: float | None = None
+    # The time zone of the browser that is claiming, which is usually the
+    # business's own. Booking times are in it.
+    tz: str | None = None
 
 
 @router.post("/create", status_code=201)
@@ -283,17 +297,23 @@ def create_tenant(
         raise HTTPException(400, f"slug {slug!r} is reserved")
     if (cloud_home() / "tenants" / slug).exists():
         raise HTTPException(409, f"tenant {slug!r} already exists")
+    if _place_taken(body.place_id):
+        raise HTTPException(
+            409, "This business already has an owner here. Ask them to add you: Business, then People.")
 
     # Seed a rich, merchant-editable profile from Google Place Details.
     # Google-owned rating/photos are NOT persisted here (ToS) — the storefront
     # fetches those live. `details()` no-ops for manual/disabled/errored claims,
     # so the block always at least carries the fields the caller supplied.
+    from tenancy import clock
+
     business: dict[str, Any] = {
         "place_id": body.place_id,
         "name": body.name,
         "address": body.address,
         "lat": body.lat,
         "lng": body.lng,
+        "tz": body.tz if clock.valid_tz(body.tz) else clock.DEFAULT_TZ,
     }
     seeded = _details_seed(body.place_id)
     if seeded is not None:
@@ -363,11 +383,12 @@ def install_first_agent(
 
 # ─────────────────────────────────────────────────────────── ownership verify
 
-# A claimed business is a draft until the merchant proves control of the
-# business's contact address: we email a one-time code to an address they
-# supply and require it back before the storefront can go live on the map.
-# This is a lightweight proof (email possession), not a cryptographic one —
-# the admin override + manual review remain the backstop for edge cases.
+# A claimed business is a draft, and its page is not shown to customers, until
+# a person at the service has approved the claim. The merchant first confirms
+# an address they can be reached at (a one-time code by email); that puts the
+# claim in the queue an operator checks against the Google listing. The code
+# alone proves nothing about who owns the business: the address is one the
+# claimer types.
 
 OTP_TTL = 600            # code lifetime, seconds
 OTP_RESEND_COOLDOWN = 60  # min seconds between sends
@@ -381,9 +402,16 @@ def _dev_otp_enabled() -> bool:
 
 
 def verification_status(meta: dict[str, Any] | None) -> str:
-    """`verified` | `pending` | `unverified` for a tenant's meta block."""
+    """Where a tenant's claim stands:
+
+    unverified  nothing done yet
+    pending     a code was sent to the contact address and not typed in yet
+    review      the address is confirmed; waiting for an operator to approve
+    verified    approved: the page is shown to customers and may go on the map
+    declined    an operator turned the claim down
+    """
     v = (meta or {}).get("verification")
-    if isinstance(v, dict) and v.get("status") in {"verified", "pending"}:
+    if isinstance(v, dict) and v.get("status") in {"verified", "review", "pending", "declined"}:
         return str(v["status"])
     return "unverified"
 
@@ -412,8 +440,9 @@ def verify_start(
 
     meta = _load_meta(tid) or {}
     existing = meta.get("verification") if isinstance(meta.get("verification"), dict) else {}
-    if existing.get("status") == "verified":
-        return {"status": "verified", "contact": existing.get("contact"), "sent": False}
+    if existing.get("status") in {"verified", "review", "declined"}:
+        # Nothing more for the merchant to prove: it is with an operator, or decided.
+        return {"status": existing["status"], "contact": existing.get("contact"), "sent": False}
     last = float(existing.get("sent_at") or 0)
     if last and time.time() - last < OTP_RESEND_COOLDOWN:
         wait = int(OTP_RESEND_COOLDOWN - (time.time() - last))
@@ -436,12 +465,12 @@ def verify_start(
     from services import email as email_svc
     sent = email_svc.send_email(
         to=contact,
-        subject=f"Verify ownership of {name} on plnt",
+        subject=f"Your code for {name}",
         body=(
-            f"Your plnt ownership verification code for {name} is: {code}\n\n"
-            f"Enter it in your console to publish your storefront. "
-            f"It expires in {OTP_TTL // 60} minutes.\n\n"
-            f"If you didn't request this, you can ignore this email."
+            f"Your code for {name} is {code}\n\n"
+            f"Type it into your dashboard to confirm this address. "
+            f"It works for {OTP_TTL // 60} minutes.\n\n"
+            f"If you did not ask for this, you can ignore this email."
         ),
     )
     out: dict[str, Any] = {"status": "pending", "contact": contact, "sent": sent}
@@ -467,8 +496,8 @@ def verify_confirm(
     require_owned(tid, email)
     meta = _load_meta(tid) or {}
     v = meta.get("verification") if isinstance(meta.get("verification"), dict) else {}
-    if v.get("status") == "verified":
-        return {"status": "verified"}
+    if v.get("status") in {"verified", "review", "declined"}:
+        return {"status": v["status"]}
     if v.get("status") != "pending":
         raise HTTPException(409, "no verification in progress — start one first")
     if time.time() > float(v.get("expires") or 0):
@@ -483,15 +512,119 @@ def verify_confirm(
         _save_meta(tid, meta)
         raise HTTPException(400, "incorrect code")
 
+    # The address is confirmed. Whether the business is theirs is for a person
+    # to check, so the claim joins the operator's queue.
     meta["verification"] = {
-        "status": "verified",
+        "status": "review",
         "method": v.get("method", "email"),
         "contact": v.get("contact"),
-        "verified_at": time.time(),
-        "verified_by": "otp",
+        "asked_at": time.time(),
     }
     _save_meta(tid, meta)
-    return {"status": "verified"}
+    _tell_operators(tid, meta)
+    return {"status": "review"}
+
+
+def _tell_operators(tid: str, meta: dict[str, Any]) -> None:
+    """Email the people who run the service that a claim is waiting."""
+    from services import email as email_svc
+    from surface.auth_deps import operators
+
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    name = str(biz.get("name") or meta.get("display_name") or tid)
+    for to in sorted(operators()):
+        email_svc.send_email(
+            to=to,
+            subject=f"A claim is waiting: {name}",
+            body=(f"{meta.get('owner_email')} has claimed {name} ({biz.get('address') or 'no address'}).\n\n"
+                  f"Check it and approve or decline it: {_frontend_origin()}/operator"),
+        )
+
+
+def decide_claim(tid: str, approve: bool) -> dict[str, Any]:
+    """An operator's decision on a claim. Approving is what lets a business
+    in front of customers; it is told either way."""
+    from surface.admin import _load_meta, _save_meta
+    from services import email as email_svc
+    from tenancy.notifications import append as feed_append
+
+    meta = _load_meta(tid)
+    if meta is None:
+        raise HTTPException(404, f"tenant {tid!r} not found")
+    v = meta.get("verification") if isinstance(meta.get("verification"), dict) else {}
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    name = str(biz.get("name") or meta.get("display_name") or tid)
+    now = time.time()
+    if approve:
+        meta["verification"] = {
+            "status": "verified", "method": v.get("method", "operator"),
+            "contact": v.get("contact"), "verified_at": now, "verified_by": "operator",
+        }
+        title, body = "Your claim is approved", f"{name} is confirmed as yours. You can go live on the map now."
+    else:
+        meta["verification"] = {
+            "status": "declined", "method": v.get("method", "operator"),
+            "contact": v.get("contact"), "declined_at": now,
+        }
+        # A page that was live must not stay up on a claim that was turned down.
+        meta["published"] = False
+        title, body = "Your claim was not approved", f"We could not confirm that {name} is yours."
+    _save_meta(tid, meta)
+    feed_append(tid, kind="claim_approved" if approve else "claim_declined", title=title, body=body)
+    for to in {str(meta.get("owner_email") or ""), str(v.get("contact") or "")} - {""}:
+        email_svc.send_email(to=to, subject=f"{title}: {name}", body=f"{body}\n\n{_frontend_origin()}/console")
+    return {"tenant_id": tid, "status": meta["verification"]["status"]}
+
+
+def claims_waiting() -> list[dict[str, Any]]:
+    """Claims an operator has still to decide, longest waiting first, each with
+    what is needed to check it against the business's Google listing."""
+    from surface.admin import _list_tenant_ids, _load_meta
+
+    metas = {tid: (_load_meta(tid) or {}) for tid in _list_tenant_ids()}
+
+    def place(meta: dict[str, Any]) -> str:
+        biz = meta.get("business")
+        return str(biz.get("place_id") or "") if isinstance(biz, dict) else ""
+
+    out: list[dict[str, Any]] = []
+    for tid, meta in metas.items():
+        if verification_status(meta) != "review":
+            continue
+        biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+        pid = place(meta)
+        on_google = bool(pid) and not pid.startswith("manual:")
+        out.append({
+            "tenant_id": tid,
+            "name": str(biz.get("name") or meta.get("display_name") or tid),
+            "address": str(biz.get("address") or ""),
+            "owner_email": str(meta.get("owner_email") or ""),
+            "contact": str((meta.get("verification") or {}).get("contact") or ""),
+            "asked_at": float((meta.get("verification") or {}).get("asked_at") or 0),
+            # The listing is the source of truth: the phone number to ring is
+            # the one Google shows, not one the claimer typed in here.
+            "maps_url": f"https://www.google.com/maps/place/?q=place_id:{pid}" if on_google else "",
+            # Other businesses here that say they are the same place.
+            "same_place": sorted(t for t, m in metas.items() if t != tid and pid and place(m) == pid),
+        })
+    return sorted(out, key=lambda c: c["asked_at"])
+
+
+def _place_taken(place_id: str) -> bool:
+    """Whether a Google place already has an approved owner here. A claim that
+    is only waiting to be checked does not hold the place: if it did, whoever
+    claimed first could keep the real owner out, and the operator would never
+    hear of them."""
+    from surface.admin import _list_tenant_ids, _load_meta
+
+    if not place_id or place_id.startswith("manual:"):
+        return False
+    for tid in _list_tenant_ids():
+        meta = _load_meta(tid) or {}
+        biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+        if biz.get("place_id") == place_id and verification_status(meta) == "verified":
+            return True
+    return False
 
 
 def hmac_compare(a: str, b: str) -> bool:
@@ -520,11 +653,11 @@ def me(email: str = Depends(require_onboard_session)) -> dict[str, Any]:
     tenants = []
     for tid in _list_tenant_ids():
         meta = _load_meta(tid) or {}
-        if str(meta.get("owner_email") or "") != email:
+        if not manages(meta, email):
             continue
         business = meta.get("business") if isinstance(meta.get("business"), dict) else {}
         tenants.append({
             "tenant_id": tid,
             "business_name": str(business.get("name") or meta.get("display_name") or tid),
         })
-    return {"email": email, "tenants": tenants}
+    return {"email": email, "tenants": tenants, "operator": is_operator(email)}
