@@ -2,29 +2,29 @@
 @import "tw-animate-css";
 
 @theme {
-  --font-sans: "Geist Variable", "Geist", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Anek Latin", "Anek Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-paper-50:  #FFFCF4;
-  --color-paper-100: #FBF7EE;
-  --color-paper-200: #F8F2E0;
-  --color-paper-300: #F4EEDF;
-  --color-paper-400: #F1ECDC;
-  --color-paper-500: #E4DCC6;
-  --color-paper-600: #D8CFB4;
-  --color-paper-700: #B6AE96;
-  --color-paper-800: #8A8472;
-  --color-paper-900: #5F5B4E;
+  --color-paper-50:  #FFFFFF;
+  --color-paper-100: #FFFFFF;
+  --color-paper-200: #F4F5F6;
+  --color-paper-300: #EDEFF1;
+  --color-paper-400: #E8EAED;
+  --color-paper-500: #E3E5E8;
+  --color-paper-600: #C5C9CF;
+  --color-paper-700: #9AA0A8;
+  --color-paper-800: #6B7078;
+  --color-paper-900: #4A4F57;
 
-  --color-ink-50:  #9A968C;
-  --color-ink-100: #6C6A60;
-  --color-ink-200: #5A584F;
-  --color-ink-300: #4A4843;
-  --color-ink-400: #3A3A36;
-  --color-ink-500: #2A2A28;
-  --color-ink-600: #1C1E22;
-  --color-ink-700: #0E1116;
-  --color-ink-800: #07090C;
+  --color-ink-50:  #8A9099;
+  --color-ink-100: #6B7078;
+  --color-ink-200: #555B63;
+  --color-ink-300: #4A4F57;
+  --color-ink-400: #3F444B;
+  --color-ink-500: #33373D;
+  --color-ink-600: #26292E;
+  --color-ink-700: #17191C;
+  --color-ink-800: #0F1113;
   --color-ink-900: #000000;
 
   --color-coal-50:  #D6D2C4;
@@ -46,27 +46,28 @@
 
   --color-sage: #5E8B5E;
   --color-amber: #C97B2A;
-  --color-rust: #B5572E;
+  --color-rust: #A8261C;
   --color-sky: #3B6EA8;
-  --color-iri-blue: #1A73E8;
-  --color-iri-violet: #863BFF;
+  --color-iri-blue: #17191C;
+  --color-iri-violet: #17191C;
   --color-iri-rose: #E26478;
 
-  /* ─── Google Cloud Console / Vertex AI (light) palette ───
-     New tokens; consumed ONLY by the console surface (scoped under
-     `.theme-console`). Does not touch paper/ink/coal, so Atlas is
-     unaffected. `g-` prefix = Google. */
-  --color-g-blue:      #1a73e8;   /* primary action */
-  --color-g-blue-700:  #1b66c9;   /* primary hover */
-  --color-g-blue-tint: #e8f0fe;   /* nav pill / selected tint */
-  --color-g-ink:       #202124;   /* text primary  (grey-900) */
-  --color-g-ink-2:     #5f6368;   /* text secondary (grey-700) */
-  --color-g-ink-3:     #80868b;   /* text tertiary / disabled */
-  --color-g-canvas:    #f8f9fa;   /* app canvas (grey-50) */
-  --color-g-canvas-2:  #f1f3f4;   /* recessed / hover fill (grey-100) */
-  --color-g-surface:   #ffffff;   /* content card */
-  --color-g-line:      #dadce0;   /* hairline border */
-  --color-g-line-2:    #e8eaed;   /* row divider (lighter) */
+  /* ─── The dashboard's palette ───
+     Consumed by the console screens. These names date from when the
+     dashboard copied Google's console (`g-` prefix, "blue"); the values are
+     now the product's own neutrals, the same ones the business page uses
+     (`bp-`). The primary action is near black, not blue. */
+  --color-g-blue:      #17191C;   /* primary action */
+  --color-g-blue-700:  #000000;   /* primary hover */
+  --color-g-blue-tint: #EDEFF1;   /* selected row / chip */
+  --color-g-ink:       #17191C;   /* text */
+  --color-g-ink-2:     #4A4F57;   /* secondary text */
+  --color-g-ink-3:     #6B7078;   /* hint text */
+  --color-g-canvas:    #F4F5F6;   /* page */
+  --color-g-canvas-2:  #EDEFF1;   /* recessed / hover fill */
+  --color-g-surface:   #ffffff;   /* card */
+  --color-g-line:      #E3E5E8;   /* hairline border */
+  --color-g-line-2:    #EDEFF1;   /* row divider (lighter) */
   --color-g-green:     #1e8e3e;   /* success */
   --color-g-green-bg:  #e6f4ea;
   --color-g-amber:     #e37400;   /* warning text (darker for contrast) */
@@ -74,9 +75,21 @@
   --color-g-red:       #d93025;   /* error */
   --color-g-red-bg:    #fce8e6;
 
+  /* ─── The business page (features/page) ───
+     A customer's view of one business. The business brings its own sign
+     colour, so the page around it stays black, white and cool grey.
+     `bp-` prefix = business page. */
+  --font-page: "Anek Latin", "Anek Devanagari", system-ui, sans-serif;
+  --color-bp-ink:    #17191C;   /* text */
+  --color-bp-ink-2:  #4A4F57;   /* secondary text */
+  --color-bp-line:   #E3E5E8;   /* row hairline */
+  --color-bp-edge:   #C5C9CF;   /* outlined button */
+  --color-bp-ground: #F4F5F6;   /* band between sections */
+  --color-bp-fill:   #EDEFF1;   /* photo backing */
+
   /* Material soft elevation. */
-  --shadow-g-1: 0 1px 2px 0 rgba(60,64,67,.30), 0 1px 3px 1px rgba(60,64,67,.15);
-  --shadow-g-2: 0 1px 3px 0 rgba(60,64,67,.30), 0 4px 8px 3px rgba(60,64,67,.15);
+  --shadow-g-1: 0 1px 2px rgba(23,25,28,.06);
+  --shadow-g-2: 0 1px 2px rgba(23,25,28,.06), 0 8px 24px rgba(23,25,28,.08);
 
   --radius-xs: 4px;
   --radius-sm: 8px;

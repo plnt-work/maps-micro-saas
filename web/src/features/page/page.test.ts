@@ -1,0 +1,97 @@
+/// <reference types="node" />
+/**
+ * Run with `npm test` (Node's own runner; the files hold erasable types only).
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { openLine, weekRows } from "./hours.ts";
+import { actionBlocked, sectionEmpty } from "./rules.ts";
+import type { PageAction } from "./types.ts";
+
+const day = (d: number, h: number, m = 0) => ({ day: d, hour: h, minute: m });
+// 2026-12-07 is a Monday.
+const at = (dayOfMonth: number, h: number, m = 0) => new Date(2026, 11, dayOfMonth, h, m);
+
+// A clinic open Mon to Sat, 10 to 1 and 5 to 8; shut on Sunday.
+const clinic = {
+  periods: [1, 2, 3, 4, 5, 6].flatMap((d) => [
+    { open: day(d, 10), close: day(d, 13) },
+    { open: day(d, 17), close: day(d, 20) },
+  ]),
+};
+
+test("open or closed comes from the periods and the clock", () => {
+  assert.equal(openLine(clinic, at(7, 11, 30)), "Open now, closes 1 PM");
+  assert.equal(openLine(clinic, at(7, 14)), "Closed now, opens 5 PM");
+  assert.equal(openLine(clinic, at(7, 21)), "Closed now, opens Tue 10 AM");
+  // Saturday night: Sunday is shut, so the next opening is Monday.
+  assert.equal(openLine(clinic, at(12, 21)), "Closed now, opens Mon 10 AM");
+  // Google's cached flag says open; the clock says it is 9 PM.
+  assert.equal(openLine({ ...clinic, open_now: true }, at(7, 21)), "Closed now, opens Tue 10 AM");
+});
+
+test("a bar that closes after midnight is open at 1 AM the next day", () => {
+  const bar = { periods: [{ open: day(6, 18), close: day(0, 2, 30) }] };
+  assert.equal(openLine(bar, at(13, 1)), "Open now, closes 2:30 AM"); // Sunday 1 AM
+  assert.equal(openLine(bar, at(13, 3)), "Closed now, opens Sat 6 PM");
+});
+
+test("no hours on file says nothing; no closing time is open all day", () => {
+  assert.equal(openLine(null), null);
+  assert.equal(openLine({ periods: [] }), null);
+  assert.equal(openLine({ periods: [{ open: day(0, 0) }] }), "Open 24 hours");
+});
+
+test("days that keep the same hours fold into one row", () => {
+  const rows = weekRows({
+    weekday_descriptions: [
+      ...["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
+        (d) => `${d}: 10:00\u202fAM\u2009\u2013\u20091:00\u202fPM, 5:00\u2009\u2013\u20098:00\u202fPM`,
+      ),
+      "Sunday: Closed",
+    ],
+  });
+  assert.deepEqual(rows, [
+    { days: "Mon to Sat", hours: "10 AM to 1 PM, 5 to 8 PM", closed: false },
+    { days: "Sunday", hours: "Closed", closed: true },
+  ]);
+  // A restaurant open all week, past midnight: one row, not "Mon to Sun".
+  assert.deepEqual(
+    weekRows({
+      weekday_descriptions: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        .map((d) => `${d}: 7:30\u202fAM\u2009\u2013\u200912:30\u202fAM`),
+    }),
+    [{ days: "Every day", hours: "7:30 AM to 12:30 AM", closed: false }],
+  );
+  assert.deepEqual(weekRows({ weekday_descriptions: ["Open by appointment"] }), [
+    { days: "Open by appointment", hours: "", closed: false },
+  ]);
+});
+
+test("a button with nothing behind it is blocked, with the reason", () => {
+  const bare = { name: "Kirana", address: "" };
+  const book: PageAction = { type: "book", label: "Book", questions: [] };
+  assert.equal(actionBlocked(book, bare, []), "No booking agent is installed");
+  assert.equal(actionBlocked(book, bare, [{ slug: "enquiry-generic", display_name: "Q", books: false }]),
+    "No booking agent is installed");
+  assert.equal(actionBlocked(book, bare, [{ slug: "booking-salon", display_name: "B", books: true }]), null);
+  assert.equal(actionBlocked({ type: "ask", label: "Ask" }, bare, []), "No agent is installed");
+  assert.equal(actionBlocked({ type: "call", label: "Call" }, bare, []), "No phone number on your profile");
+  assert.equal(actionBlocked({ type: "call", label: "Call" }, { ...bare, phone: "+91 20 1234" }, []), null);
+  // 0,0 is what an unset location looks like, not a place in the sea.
+  assert.equal(actionBlocked({ type: "directions", label: "Go" }, { ...bare, lat: 0, lng: 0 }, []),
+    "No map location on your profile");
+  assert.equal(actionBlocked({ type: "whatsapp", label: "WhatsApp", number: "919876543210" }, bare, []), null);
+});
+
+test("a section with nothing in it is empty", () => {
+  const bare = { name: "Kirana", address: "" };
+  const s = { id: "s1", title: "T", on: true };
+  assert.equal(sectionEmpty({ ...s, type: "services", data: { items: [] } }, bare), true);
+  assert.equal(sectionEmpty({ ...s, type: "text", data: { body: "Hello" } }, bare), false);
+  assert.equal(sectionEmpty({ ...s, type: "photos", data: {} }, bare), true);
+  assert.equal(sectionEmpty({ ...s, type: "photos", data: {} }, { ...bare, photos: [{ url: "/p/0" }] }), false);
+  assert.equal(sectionEmpty({ ...s, type: "hours", data: {} }, bare), true);
+  assert.equal(sectionEmpty({ ...s, type: "hours", data: {} }, { ...bare, address: "Karve Road" }), false);
+});

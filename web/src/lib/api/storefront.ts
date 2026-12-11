@@ -14,10 +14,16 @@
  * off a thrown error rather than assuming the payload is present.
  */
 
+import type { PageDoc } from "../../features/page/types";
+
+/** One end of an opening period, Google's shape. `day` 0 is Sunday. */
+export interface HoursPoint { day: number; hour: number; minute?: number }
+
 /** Structured opening hours from Google Place Details. */
 export interface StorefrontHours {
   weekday_descriptions?: string[];
-  periods?: unknown[];
+  /** A period with no `close` is a place that never closes. */
+  periods?: { open: HoursPoint; close?: HoursPoint }[];
   open_now?: boolean | null;
 }
 
@@ -55,6 +61,8 @@ export interface StorefrontAgent {
   /** Booking policy — false when the merchant forbids guest checkout on this
    *  agent (Google sign-in required). Absent → allowed. */
   allow_guest?: boolean;
+  /** It can take a booking. The page's Book button needs one such agent. */
+  books?: boolean;
 }
 
 export interface StorefrontResponse {
@@ -64,6 +72,8 @@ export interface StorefrontResponse {
   /** Merchant-curated suggestion chips (questions the enquiry agent can
    *  answer). Empty → the client uses its per-agent defaults. */
   faq_questions: string[];
+  /** The business's page. Null when the tenant has no business. */
+  page: PageDoc | null;
 }
 
 /**
@@ -92,5 +102,63 @@ export async function getStorefront(
     business: body.business ?? null,
     agents: Array.isArray(body.agents) ? body.agents : [],
     faq_questions: Array.isArray(body.faq_questions) ? body.faq_questions : [],
+    page: body.page ?? null,
   };
+}
+
+/** One bookable time of a day. `left` 0 means it is already booked. */
+export interface DaySlot {
+  /** The business's local clock time, ISO without a zone. */
+  time: string;
+  left: number;
+}
+
+export interface DaySlots {
+  date: string;
+  /** The booking agent these times belong to. */
+  agent: string;
+  slots: DaySlot[];
+  /** Deposit this business asks to hold a booking, in minor units; 0 for none. */
+  deposit_cents: number;
+  currency: string;
+}
+
+/** `GET /v1/tenants/{tid}/slots?date=YYYY-MM-DD&agent=` (public). Without
+ *  `agent` the times are those of the business's first booking agent. */
+export async function getSlots(
+  tenantId: string,
+  date: string,
+  agent?: string,
+  signal?: AbortSignal,
+): Promise<DaySlots> {
+  const q = new URLSearchParams({ date });
+  if (agent) q.set("agent", agent);
+  const r = await fetch(`/v1/tenants/${encodeURIComponent(tenantId)}/slots?${q.toString()}`, {
+    signal,
+    headers: { Accept: "application/json" },
+  });
+  if (!r.ok) throw new Error(`getSlots ${r.status}`);
+  return r.json();
+}
+
+/** Something a customer did on a business's page: opened it, or pressed one
+ *  of its buttons. */
+export type SeenKind = "view" | "book" | "ask" | "call" | "directions" | "whatsapp" | "link";
+
+/**
+ * Count one thing a customer did, for the owner's stats. Only the count is
+ * kept. Sent as a beacon so it survives the page being left (a tap on Call or
+ * Directions leaves it at once), and never awaited: a lost count must not
+ * slow or break the page.
+ */
+export function seen(tenantId: string, kind: SeenKind): void {
+  const url = `/v1/tenants/${encodeURIComponent(tenantId)}/seen`;
+  const body = new Blob([JSON.stringify({ kind })], { type: "application/json" });
+  try {
+    if (!navigator.sendBeacon?.(url, body)) {
+      void fetch(url, { method: "POST", body, keepalive: true }).catch(() => {});
+    }
+  } catch {
+    // counting is best effort
+  }
 }

@@ -12,24 +12,24 @@
 
 :root {
   /* Surfaces */
-  --paper:        #FBF7EE;
-  --paper-deep:   #F4EEDF;
-  --paper-warm:   #F8F2E0;
+  --paper:        #FFFFFF;
+  --paper-deep:   #EDEFF1;
+  --paper-warm:   #F4F5F6;
   --surface:      #FFFFFF;
-  --surface-2:    #F7F4EC;
+  --surface-2:    #F4F5F6;
 
   /* Ink */
-  --ink:          #0E1116;
-  --ink-soft:     #3A3A36;
-  --ink-mute:     #6C6A60;
-  --ink-faint:    #9A968C;
-  --hairline:     #E4DCC6;
-  --hairline-2:   #D8CFB4;
+  --ink:          #17191C;
+  --ink-soft:     #33373D;
+  --ink-mute:     #555B63;
+  --ink-faint:    #6B7078;
+  --hairline:     #E3E5E8;
+  --hairline-2:   #C5C9CF;
 
   /* Functional */
   --sage:         #5E8B5E;
   --amber:        #C97B2A;
-  --rust:         #B5572E;
+  --rust:         #A8261C;
   --sky:          #3B6EA8;
 
   /* Map */
@@ -40,7 +40,7 @@
   --map-road-dim: #F5EFDC;
 
   /* Iridescent (Gemini-inspired); reserved for the AI sparkle */
-  --iri-blue:     #1A73E8;
+  --iri-blue:     #17191C;
   --iri-violet:   #A672E0;
   --iri-rose:     #E26478;
   --iridescent:   linear-gradient(135deg, #1A73E8 0%, #6A8DE0 28%, #A672E0 58%, #E26478 100%);
@@ -111,7 +111,7 @@ input, textarea { font: inherit; color: inherit; }
 .thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
 .thin-scroll::-webkit-scrollbar-thumb { background: rgba(14,17,22,0.18); border-radius: 999px; }
 .thin-scroll::-webkit-scrollbar-track { background: transparent; }
-.theme-console .thin-scroll::-webkit-scrollbar-thumb { background: rgba(214,210,196,0.20); }
+.theme-console .thin-scroll::-webkit-scrollbar-thumb { background: rgba(23,25,28,0.18); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 
 /* Reveal stagger */
@@ -1032,93 +1032,51 @@ button.ws-pill:hover { background: rgba(14,17,22,0.09); }
    =================================================================== */
 
 /* =====================================================================
-   .theme-console — Google Cloud Console / Vertex AI (light).
+   .theme-console — the owner's dashboard.
    ---------------------------------------------------------------------
-   The console shell is Tailwind-driven; this scope does two jobs:
-     1. Swap the type to Roboto (Material default).
-     2. Remap the design-token custom properties the console's Tailwind
-        classes resolve to (coal-*, ink-*, paper-*, functional) onto the
-        Google-light palette. Because the remap is scoped to
-        `.theme-console`, the Atlas surface (which never carries this
-        class) is completely unaffected — its coal/ink/paper tokens keep
-        their global values.
+   The dashboard is Tailwind-driven; this scope does one job: it maps the
+   older "coal" scale its screens were written against onto the product's
+   light neutrals, so those screens match the rest without being rewritten.
    ===================================================================== */
 .theme-console {
-  font-family: "Roboto Flex Variable", "Roboto", var(--font-sans);
   background: var(--color-g-canvas);
   color: var(--color-g-ink);
   height: 100%;
-  display: grid;
-  grid-template-rows: auto 1fr;
   overflow: hidden;
 
-  /* ── surfaces: coal semantics invert for a light theme ──
-     coal-700 was app bg → grey-50; coal-600 was card → white;
-     coal-500 hairline → grey line; text 50/100 → ink; 200 → secondary. */
-  --color-coal-700: #f8f9fa;   /* app canvas */
-  --color-coal-800: #f1f3f4;   /* deeper recess / overlay base */
+  /* The console's older screens are written against the dark "coal" scale.
+     Here it is the light one: coal-700 is the page, coal-600 a card,
+     coal-500 a hairline, and 50 / 100 / 200 the text, strongest first. */
+  --color-coal-700: #F4F5F6;   /* page */
+  --color-coal-800: #EDEFF1;   /* deeper recess / overlay base */
   --color-coal-600: #ffffff;   /* card */
-  --color-coal-500: #dadce0;   /* hairline */
-  --color-coal-400: #e8eaed;   /* softer divider */
-  --color-coal-300: #bdc1c6;
-  --color-coal-200: #5f6368;   /* text secondary */
-  --color-coal-100: #3c4043;   /* text strong-secondary */
-  --color-coal-50:  #202124;   /* text primary */
+  --color-coal-500: #E3E5E8;   /* hairline */
+  --color-coal-400: #EDEFF1;   /* softer divider */
+  --color-coal-300: #C5C9CF;
+  --color-coal-200: #6B7078;   /* hint text */
+  --color-coal-100: #4A4F57;   /* secondary text */
+  --color-coal-50:  #17191C;   /* text */
 
-  /* tonal elevation surfaces → white cards on a grey canvas */
-  --color-elev-1: #f1f3f4;     /* rail / recessed */
+  --color-elev-1: #F4F5F6;     /* recessed */
   --color-elev-2: #ffffff;     /* card */
-  --color-elev-3: #f8f9fa;     /* raised / hover (subtle grey wash) */
-  --color-elev-4: #ffffff;     /* floating chrome */
+  --color-elev-3: #F4F5F6;     /* hover */
+  --color-elev-4: #ffffff;     /* floating */
 
-  /* Material soft shadows replace the heavy coal drop-shadows */
-  --shadow-coal-sm: 0 1px 2px 0 rgba(60,64,67,.30), 0 1px 3px 1px rgba(60,64,67,.15);
-  --shadow-coal-md: 0 1px 3px 0 rgba(60,64,67,.30), 0 4px 8px 3px rgba(60,64,67,.15);
+  --shadow-coal-sm: 0 1px 2px rgba(23,25,28,.06);
+  --shadow-coal-md: 0 1px 2px rgba(23,25,28,.06), 0 8px 24px rgba(23,25,28,.08);
 
-  /* functional colors → Google status hues */
-  --color-sage: #1e8e3e;       /* success  */
-  --color-amber: #e37400;      /* warning  */
-  --color-rust: #d93025;       /* error    */
-  --color-sky:  #1a73e8;       /* info     */
+  /* Colour only where it says something. */
+  --color-sage: #1e8e3e;       /* done, open   */
+  --color-amber: #b45f06;      /* waiting      */
+  --color-rust: #A8261C;       /* failed       */
+  --color-sky:  #4A4F57;       /* plain notice */
 
-  /* one primary: fold the brand violet into Google blue on this surface */
-  --color-iri-violet: #1a73e8;
-  --color-iri-blue:   #1a73e8;
-
-  /* ink/paper tokens used by shared Button / Dialog / Field primitives.
-     Remapped so those primitives read Google-light inside the console. */
-  --color-ink-700: #202124;
-  --color-ink-600: #3c4043;
-  --color-ink-500: #5f6368;
-  --color-ink-300: #5f6368;
-  --color-ink-200: #5f6368;
-  --color-ink-100: #80868b;
-  --color-paper-100: #ffffff;
-  --color-paper-200: #f1f3f4;
-  --color-paper-300: #f1f3f4;
-  --color-paper-400: #e8eaed;
-  --color-paper-500: #dadce0;
-  --color-paper-600: #dadce0;
+  /* One primary on this surface: near black. */
+  --color-iri-violet: #17191C;
+  --color-iri-blue:   #17191C;
 }
 
-/* Roboto Flex tracks a touch tighter than Roboto static; nudge headings so
-   the Material type scale reads correctly on this surface. */
-.theme-console h1 { letter-spacing: 0; font-weight: 400; }
-.theme-console h2, .theme-console h3 { letter-spacing: 0; }
-
-/* Shared Button `solid` variant is the neutral dark ink pill on Atlas; on the
-   Google console surface the primary action is Google Blue. Scope the override
-   to `.theme-console` so Atlas keeps its ink button. Matches the compiled
-   Tailwind classes the `solid` cva variant emits (bg-ink-700 / hover bg-ink-600). */
-.theme-console button.bg-ink-700,
-.theme-console a.bg-ink-700 {
-  background-color: var(--color-g-blue);
-  color: #ffffff;
-}
-.theme-console button.bg-ink-700:hover,
-.theme-console a.bg-ink-700:hover {
-  background-color: var(--color-g-blue-700);
-}
+.theme-console h1, .theme-console h2, .theme-console h3 { letter-spacing: 0; }
 
 .console-topbar {
   display: flex;

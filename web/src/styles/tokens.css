@@ -1,6 +1,10 @@
 /* =====================================================================
    Design tokens — single source of truth.
    ---------------------------------------------------------------------
+   The palette is black, white and cool grey: paper is the surfaces and
+   hairlines, ink the text. The only strong colour is near black (ink-700).
+   Colour is kept for meaning (sage, amber, rust) and never for decoration.
+   ---------------------------------------------------------------------
    New components (Tailwind v4) consume these via @theme below; existing
    hand-written CSS in styles.css consumes them via the legacy aliases
    at the bottom. Don't fork values — edit here.
@@ -8,28 +12,28 @@
 
 :root {
   /* ─── color: paper / surface ─── */
-  --color-paper-50:  #FFFCF4;
-  --color-paper-100: #FBF7EE;   /* primary surface (light theme) */
-  --color-paper-200: #F8F2E0;
-  --color-paper-300: #F4EEDF;
-  --color-paper-400: #F1ECDC;
-  --color-paper-500: #E4DCC6;   /* hairline */
-  --color-paper-600: #D8CFB4;   /* hairline-strong */
-  --color-paper-700: #B6AE96;
-  --color-paper-800: #8A8472;
-  --color-paper-900: #5F5B4E;
+  --color-paper-50:  #FFFFFF;
+  --color-paper-100: #FFFFFF;   /* primary surface */
+  --color-paper-200: #F4F5F6;
+  --color-paper-300: #EDEFF1;
+  --color-paper-400: #E8EAED;
+  --color-paper-500: #E3E5E8;   /* hairline */
+  --color-paper-600: #C5C9CF;   /* hairline-strong */
+  --color-paper-700: #9AA0A8;
+  --color-paper-800: #6B7078;
+  --color-paper-900: #4A4F57;
 
   /* ─── color: ink (text on paper) ─── */
-  --color-ink-50:  #6C6A60;
-  --color-ink-100: #9A968C;
-  --color-ink-200: #6C6A60;
-  --color-ink-300: #5A584F;
-  --color-ink-400: #4A4843;
-  --color-ink-500: #3A3A36;
-  --color-ink-600: #2A2A28;
-  --color-ink-700: #1C1E22;
-  --color-ink-800: #0E1116;     /* primary text */
-  --color-ink-900: #07090C;
+  --color-ink-50:  #8A9099;
+  --color-ink-100: #6B7078;
+  --color-ink-200: #555B63;
+  --color-ink-300: #4A4F57;
+  --color-ink-400: #3F444B;
+  --color-ink-500: #33373D;
+  --color-ink-600: #26292E;
+  --color-ink-700: #17191C;
+  --color-ink-800: #0F1113;     /* primary text */
+  --color-ink-900: #000000;
 
   /* ─── color: coal (dark / operator theme) ─── */
   --color-coal-50:  #D6D2C4;
@@ -46,13 +50,13 @@
   /* ─── color: functional ─── */
   --color-sage-500: #5E8B5E;
   --color-amber-500: #C97B2A;
-  --color-rust-500: #B5572E;
+  --color-rust-500: #A8261C;
   --color-sky-500: #3B6EA8;
 
   /* ─── color: brand iridescent ─── */
   /* iri-violet is the primary brand mark color (Logo + favicon + AppNav). */
-  --color-iri-blue:   #1A73E8;
-  --color-iri-violet: #863BFF;
+  --color-iri-blue:   #17191C;   /* focus rings and links: ink, not blue */
+  --color-iri-violet: #17191C;
   --color-iri-rose:   #E26478;
   --gradient-iri: linear-gradient(135deg, #1A73E8 0%, #6A8DE0 28%, #A672E0 58%, #E26478 100%);
   --gradient-iri-soft: linear-gradient(135deg, rgba(26,115,232,0.10), rgba(166,114,224,0.10) 55%, rgba(226,100,120,0.10));
@@ -96,7 +100,7 @@
   --shadow-lg:    0 2px 6px rgba(14,17,22,0.05), 0 24px 64px rgba(14,17,22,0.14);
   --shadow-float: var(--shadow-md);
   --shadow-deep:  var(--shadow-lg);
-  --shadow-ring:  0 0 0 3px rgba(26,115,232,0.18);
+  --shadow-ring:  0 0 0 3px rgba(23,25,28,0.16);
 
   /* ─── motion ─── */
   --motion-fast:    140ms;
@@ -126,7 +130,7 @@
   --nav-h:     64px;
 
   /* ─── type ─── */
-  --font-sans:  "Geist Variable", "Geist", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans:  "Anek Latin", "Anek Devanagari", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono:  "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* ─── legacy aliases (consumed by hand-written styles.css) ─── */

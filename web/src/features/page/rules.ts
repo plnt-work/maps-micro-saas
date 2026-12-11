@@ -1,0 +1,65 @@
+/**
+ * What a business page shows for one business: which buttons can work and
+ * which sections have something in them. The page draws by these rules and
+ * the owner's editor explains them ("not shown: no phone number on your
+ * profile").
+ */
+import type { StorefrontAgent, StorefrontBusiness } from "../../lib/api/storefront";
+
+import { weekRows } from "./hours.ts";
+import type { PageAction, PageSection } from "./types";
+
+export function located(b: StorefrontBusiness): boolean {
+  return typeof b.lat === "number" && typeof b.lng === "number" && !(b.lat === 0 && b.lng === 0);
+}
+
+/** Why a button cannot be shown for this business, or null when it can. */
+export function actionBlocked(
+  a: PageAction,
+  b: StorefrontBusiness,
+  agents: StorefrontAgent[],
+): string | null {
+  switch (a.type) {
+    case "book":
+      return agents.some((x) => x.books) ? null : "No booking agent is installed";
+    case "ask":
+      return agents.length > 0 ? null : "No agent is installed";
+    case "call":
+      return b.phone ? null : "No phone number on your profile";
+    case "directions":
+      return located(b) ? null : "No map location on your profile";
+    default:
+      return null;
+  }
+}
+
+/** Whether a section has nothing to show for this business. */
+export function sectionEmpty(s: PageSection, b: StorefrontBusiness): boolean {
+  switch (s.type) {
+    case "services":
+    case "questions":
+    case "links":
+      return s.data.items.length === 0;
+    case "text":
+      return !s.data.body;
+    case "photos":
+      return (b.photos ?? []).length === 0;
+    case "hours":
+      return weekRows(b.hours).length === 0 && !b.address;
+  }
+}
+
+export function directionsHref(b: StorefrontBusiness): string {
+  const p = new URLSearchParams({ api: "1", destination: `${b.lat},${b.lng}` });
+  // A Google place id sends Maps to the place itself; a manual claim has none.
+  if (b.id && !b.id.startsWith("tenant:") && !b.id.startsWith("manual:")) {
+    p.set("destination_place_id", b.id);
+  }
+  return `https://www.google.com/maps/dir/?${p.toString()}`;
+}
+
+/** A sign colour's name as words: "bottle-green" → "Bottle green". */
+export function colourName(key: string): string {
+  const words = key.replace(/-/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
