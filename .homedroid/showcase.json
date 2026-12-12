@@ -1,0 +1,316 @@
+{
+ "tenant_id": "sanjeevani",
+ "business": {
+  "name": "Sanjeevani Acupressure Clinic",
+  "category": "Acupressure clinic",
+  "address": "2nd floor, Shreeram Complex, Karve Road, Kothrud, Pune 411038",
+  "phone": "+91 20 2543 1234",
+  "lat": 18.5074,
+  "lng": 73.8077,
+  "tz": "Asia/Kolkata",
+  "hours": {
+   "weekday_descriptions": [
+    "Monday: 10:00 AM – 1:00 PM, 5:00 – 8:00 PM",
+    "Tuesday: 10:00 AM – 1:00 PM, 5:00 – 8:00 PM",
+    "Wednesday: 10:00 AM – 1:00 PM, 5:00 – 8:00 PM",
+    "Thursday: 10:00 AM – 1:00 PM, 5:00 – 8:00 PM",
+    "Friday: 10:00 AM – 1:00 PM, 5:00 – 8:00 PM",
+    "Saturday: 10:00 AM – 1:00 PM, 5:00 – 8:00 PM",
+    "Sunday: Closed"
+   ],
+   "periods": [
+    {
+     "open": {
+      "day": 1,
+      "hour": 10,
+      "minute": 0
+     },
+     "close": {
+      "day": 1,
+      "hour": 13,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 1,
+      "hour": 17,
+      "minute": 0
+     },
+     "close": {
+      "day": 1,
+      "hour": 20,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 2,
+      "hour": 10,
+      "minute": 0
+     },
+     "close": {
+      "day": 2,
+      "hour": 13,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 2,
+      "hour": 17,
+      "minute": 0
+     },
+     "close": {
+      "day": 2,
+      "hour": 20,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 3,
+      "hour": 10,
+      "minute": 0
+     },
+     "close": {
+      "day": 3,
+      "hour": 13,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 3,
+      "hour": 17,
+      "minute": 0
+     },
+     "close": {
+      "day": 3,
+      "hour": 20,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 4,
+      "hour": 10,
+      "minute": 0
+     },
+     "close": {
+      "day": 4,
+      "hour": 13,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 4,
+      "hour": 17,
+      "minute": 0
+     },
+     "close": {
+      "day": 4,
+      "hour": 20,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 5,
+      "hour": 10,
+      "minute": 0
+     },
+     "close": {
+      "day": 5,
+      "hour": 13,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 5,
+      "hour": 17,
+      "minute": 0
+     },
+     "close": {
+      "day": 5,
+      "hour": 20,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 6,
+      "hour": 10,
+      "minute": 0
+     },
+     "close": {
+      "day": 6,
+      "hour": 13,
+      "minute": 0
+     }
+    },
+    {
+     "open": {
+      "day": 6,
+      "hour": 17,
+      "minute": 0
+     },
+     "close": {
+      "day": 6,
+      "hour": 20,
+      "minute": 0
+     }
+    }
+   ],
+   "open_now": null
+  }
+ },
+ "page": {
+  "version": 34,
+  "sign": {
+   "colour": "jamun-purple",
+   "name_local": "संजीवनी ॲक्युप्रेशर क्लिनिक"
+  },
+  "actions": [
+   {
+    "type": "book",
+    "label": "Book an appointment",
+    "questions": [
+     {
+      "label": "Age",
+      "required": true
+     },
+     {
+      "label": "What is the problem?",
+      "required": true
+     },
+     {
+      "label": "First visit?",
+      "required": false
+     }
+    ]
+   },
+   {
+    "type": "ask",
+    "label": "Ask"
+   },
+   {
+    "type": "call",
+    "label": "Call"
+   },
+   {
+    "type": "directions",
+    "label": "Directions"
+   },
+   {
+    "type": "whatsapp",
+    "label": "WhatsApp",
+    "number": "919876543210"
+   }
+  ],
+  "sections": [
+   {
+    "id": "s9a366a",
+    "type": "services",
+    "title": "Treatments",
+    "on": true,
+    "data": {
+     "items": [
+      {
+       "name": "Acupressure session",
+       "note": "45 minutes",
+       "price": "₹400"
+      },
+      {
+       "name": "Back and neck pain course",
+       "note": "6 sittings of 45 minutes",
+       "price": "₹2,000"
+      },
+      {
+       "name": "Knee pain therapy",
+       "note": "30 minutes",
+       "price": "₹350"
+      },
+      {
+       "name": "Sujok therapy",
+       "note": "30 minutes",
+       "price": "₹300"
+      }
+     ]
+    }
+   },
+   {
+    "id": "questions",
+    "type": "questions",
+    "title": "Common questions",
+    "on": true,
+    "data": {}
+   },
+   {
+    "id": "photos",
+    "type": "photos",
+    "title": "Photos",
+    "on": true,
+    "data": {}
+   },
+   {
+    "id": "hours",
+    "type": "hours",
+    "title": "Hours and location",
+    "on": true,
+    "data": {}
+   },
+   {
+    "id": "s387845",
+    "type": "links",
+    "title": "Links",
+    "on": true,
+    "data": {
+     "items": [
+      {
+       "label": "Instagram",
+       "note": "Exercise videos from the clinic",
+       "url": "https://instagram.com/sanjeevani.example"
+      },
+      {
+       "label": "New patient form",
+       "note": "Fill it before your first visit",
+       "url": "https://sanjeevani.example/form.pdf"
+      }
+     ]
+    }
+   },
+   {
+    "id": "s1a91a1",
+    "type": "text",
+    "title": "About",
+    "on": true,
+    "data": {
+     "body": "About hospital"
+    }
+   }
+  ]
+ },
+ "faqs": [
+  {
+   "q": "Do I need a doctor's note?",
+   "a": "No. Bring any reports you have and we will look at them together."
+  },
+  {
+   "q": "How many sittings will I need?",
+   "a": "Most people feel a difference in 3 to 6 sittings. We tell you after the first one."
+  },
+  {
+   "q": "Can I pay by UPI?",
+   "a": "Yes, UPI, cards and cash."
+  }
+ ],
+ "agents": {
+  "intake-clinic": {
+   "confirm_before_mutation": true
+  },
+  "enquiry-generic": {}
+ }
+}

@@ -1,11 +1,17 @@
 """Listings: real places from Google Maps that nobody has claimed yet. They are
 on the map, their pages open to anyone, and they never pass for a business that
-has joined."""
+has joined. And the phone's starting businesses (.homedroid/seed.py)."""
 from __future__ import annotations
+
+import importlib.util
+import json
+import pathlib
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture()
@@ -86,3 +92,75 @@ def test_a_listing_is_kept_out_of_search(home, monkeypatch):
     monkeypatch.setenv("CORS_ORIGINS", "https://example.test")
     _tenant("leopold", "ChIJ-leopold", published=True, listing=True)
     assert head_for("leopold") == '<meta name="robots" content="noindex">'
+
+
+# ─────────────────────────────────────────────── the phone's starting businesses
+
+
+def _seed():
+    spec = importlib.util.spec_from_file_location("homedroid_seed", ROOT / ".homedroid" / "seed.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_showcase_belongs_to_the_first_operator_and_keeps_their_changes(home, monkeypatch):
+    from microagents.loader import installed_enabled_slugs
+    from surface.admin import _load_meta, _save_meta
+
+    seed = _seed()
+    monkeypatch.delenv("PLNT_CLOUD_OPERATORS", raising=False)
+    seed.showcase()
+    assert _load_meta("sanjeevani") is None          # nobody to give it to
+
+    monkeypatch.setenv("PLNT_CLOUD_OPERATORS", " Boss@Example.com , second@example.com")
+    seed.showcase()
+    meta = _load_meta("sanjeevani")
+    shown = json.loads((ROOT / ".homedroid" / "showcase.json").read_text())
+    assert meta["owner_email"] == "boss@example.com"
+    assert meta["verification"]["status"] == "verified" and meta["published"] is False
+    assert meta["page"] == shown["page"] and meta["faqs"] == shown["faqs"]
+    assert meta["business"]["phone"] == "+91 20 2543 1234"
+    assert sorted(installed_enabled_slugs("sanjeevani")) == ["enquiry-generic", "intake-clinic"]
+
+    # What the owner changes on the phone is not put back at the next start:
+    # their details, and an agent they removed.
+    from surface.admin_v2 import uninstall_agent
+
+    meta["business"]["name"] = "Sanjeevani, Kothrud"
+    _save_meta("sanjeevani", meta)
+    uninstall_agent("sanjeevani", "enquiry-generic")
+    seed.showcase()
+    assert _load_meta("sanjeevani")["business"]["name"] == "Sanjeevani, Kothrud"
+    assert installed_enabled_slugs("sanjeevani") == ["intake-clinic"]
+
+
+def test_real_places_are_listed_and_one_google_does_not_find_is_left_out(home, monkeypatch):
+    import scripts.demo_seed as demo
+    from microagents.loader import installed_enabled_slugs
+    from services import places
+    from surface.admin import _load_meta
+
+    seed = _seed()
+    looked_up: list[str] = []
+    monkeypatch.setattr(demo, "_resolve_business", lambda d: looked_up.append(d["tid"]))
+    seed.listings()
+    # No Places key: nothing is looked up, and nothing is listed.
+    assert looked_up == [] and all(_load_meta(d["tid"]) is None for d in demo.DEMOS)
+
+    def resolve(d):
+        if d["tid"] == "demo-trishna":
+            return {"place_id": "demo:demo-trishna", "name": "Trishna", "address": "", "lat": 0, "lng": 0, "category": "restaurant"}
+        return {"place_id": f"ChIJ-{d['tid']}", "name": d["fallback"]["name"], "address": d["fallback"]["address"],
+                "lat": d["fallback"]["lat"], "lng": d["fallback"]["lng"], "category": d["category"]}
+
+    monkeypatch.setattr(places, "is_enabled", lambda: True)
+    monkeypatch.setattr(demo, "_resolve_business", resolve)
+    seed.listings()
+    listed = {d["tid"]: _load_meta(d["tid"]) for d in demo.DEMOS}
+    assert listed.pop("demo-trishna") is None
+    for tid, meta in listed.items():
+        assert meta["listing"] is True and meta["published"] is True, tid
+        assert "verification" not in meta and not meta.get("owner_email"), tid
+        assert installed_enabled_slugs(tid) == [], tid
+    assert _pins(_client()) == {tid: True for tid in listed}

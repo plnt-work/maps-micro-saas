@@ -15,6 +15,10 @@ export PLNT_CLOUD_WEB_DIST="$PWD/web/dist"
 export TEMPORAL_ADDRESS=127.0.0.1:7233
 mkdir -p "$PLNT_CLOUD_HOME"
 
+# The businesses a new phone starts with (seed.py); ones already here are left
+# as they are. A failure here is reported, and the service starts anyway.
+python .homedroid/seed.py || echo "Adding the starting businesses failed; see above" >&2
+
 pids=""
 trap 'kill $pids 2>/dev/null' EXIT
 trap 'exit 143' INT TERM
