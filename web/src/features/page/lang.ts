@@ -30,6 +30,12 @@ const LOCALE: Record<Lang, string> = { en: "en-IN", hi: "hi-IN-u-nu-latn", mr: "
 export const WORDS = {
   // ── the top of the page ──
   verified: { en: "Verified owner", hi: "सत्यापित मालिक", mr: "पडताळलेला मालक" },
+  notJoined: { en: "Not on plnt yet.", hi: "अभी plnt पर नहीं है।", mr: "अजून plnt वर नाही." },
+  claimPage: {
+    en: "Is this your business? Claim this page",
+    hi: "क्या यह आपका व्यवसाय है? यह पेज अपना बनाएँ",
+    mr: "हा तुमचा व्यवसाय आहे का? हे पान तुमचे करा",
+  },
   onGoogle: { en: "({n} on Google)", hi: "(Google पर {n})", mr: "(Google वर {n})" },
   openNow: { en: "Open now, closes {time}", hi: "अभी खुला है, {time} तक", mr: "आता उघडे आहे, {time} पर्यंत" },
   closedNow: { en: "Closed now, opens {when}", hi: "अभी बंद है, {when} को खुलेगा", mr: "आता बंद आहे, {when} ला उघडेल" },

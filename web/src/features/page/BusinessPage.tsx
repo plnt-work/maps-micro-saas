@@ -232,6 +232,14 @@ function Sign({
             )}
           </div>
         )}
+        {business.listing && (
+          <p className="m-0 text-[14px] leading-5 text-bp-ink-2">
+            {say(lang, "notJoined")}{" "}
+            <a href="/onboard" className={cn("rounded-[4px]", FOCUS)}>
+              <span className="font-medium text-bp-ink underline underline-offset-2">{say(lang, "claimPage")}</span>
+            </a>
+          </p>
+        )}
         {(rated || open) && (
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5 text-[14px] leading-5 text-bp-ink-2">
             {rated && (

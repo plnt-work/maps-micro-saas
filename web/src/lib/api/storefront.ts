@@ -49,6 +49,9 @@ export interface StorefrontBusiness {
   photos?: { url: string; attribution?: string }[];
   /** Ownership-proof gate — true when the merchant passed OTP verification. */
   verified?: boolean;
+  /** A real place nobody has claimed yet: its page offers the claim, and has
+   *  no booking or chat. */
+  listing?: boolean;
 }
 
 /** An installed + enabled agent for this tenant. `slug` is the routing key
