@@ -2,6 +2,8 @@
 
 Returns only **published** tenants that have a location (Phase 5 gate), so the
 consumer map shows real claimed businesses rather than the local sample seed.
+A listing (a real place from Google that nobody has claimed yet) is shown too,
+until the place's approved owner goes live here.
 Lightweight per-pin payload; the client fetches the full profile from the
 storefront endpoint when a pin is selected.
 
@@ -42,10 +44,22 @@ def area(
     want = vertical.strip().lower()
     out: list[dict[str, Any]] = []
 
-    for tid in _list_tenant_ids():
-        meta = _load_meta(tid)
-        # Only verified + published tenants surface as public map pins.
-        if meta is None or not meta.get("published") or not is_verified(meta):
+    metas = {tid: _load_meta(tid) for tid in _list_tenant_ids()}
+
+    def place(meta: dict[str, Any]) -> str:
+        biz = meta.get("business")
+        return str(biz.get("place_id") or "") if isinstance(biz, dict) else ""
+
+    # A place whose approved owner has gone live: their own pin replaces the listing.
+    claimed = {place(m) for m in metas.values() if m and m.get("published") and is_verified(m)} - {""}
+
+    for tid, meta in metas.items():
+        listing = bool(meta and meta.get("listing"))
+        # Only verified + published tenants surface as public map pins, and
+        # listings whose place nobody here owns.
+        if meta is None or not meta.get("published") or not (is_verified(meta) or listing):
+            continue
+        if listing and place(meta) in claimed:
             continue
         biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
         lat, lng = biz.get("lat"), biz.get("lng")
@@ -67,6 +81,7 @@ def area(
             "lat": lat,
             "lng": lng,
             "category": category,
+            "listing": listing,
         })
         if len(out) >= limit:
             break
