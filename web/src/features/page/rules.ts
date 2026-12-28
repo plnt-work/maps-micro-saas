@@ -63,3 +63,27 @@ export function colourName(key: string): string {
   const words = key.replace(/-/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** A day is closed when the weekly hours open on none of it, or the owner
+ *  marked it as a day off. A shop with no hours on file is open every day.
+ *  Google counts the week from Sunday, as `getDay` does. */
+export function closedOn(b: StorefrontBusiness, d: Date): boolean {
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if ((b.closed_dates ?? []).includes(iso)) return true;
+  const periods = b.hours?.periods ?? [];
+  if (periods.length === 0) return false;
+  return !periods.some((p) => p.open?.day === d.getDay() || !p.close);
+}
+
+/** Which part of the day a booking time falls in: morning before noon,
+ *  afternoon until five, evening from five. */
+export function partOf(iso: string): "morning" | "afternoon" | "evening" {
+  const h = new Date(iso).getHours();
+  return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening";
+}
+
+/** A number a business can ring, by the server's own rule (booking_phone in
+ *  tenancy/page.py): 8 to 15 digits, a leading plus allowed. */
+export function phoneOk(typed: string): boolean {
+  return /^\+?\d{8,15}$/.test(typed.replace(/[\s().-]/g, ""));
+}

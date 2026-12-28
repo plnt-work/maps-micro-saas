@@ -26,6 +26,7 @@ const I = {
   send: "M12 19V5M6 11l6-6 6 6",
   check: "m5 12.5 4.5 4.5L19 7.5",
   plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
   chats: "M3 5h12v9H7l-4 3V5ZM15 9h6v11l-4-3h-6v-3",
   numbers: "M5 20V11M12 20V5M19 20v-6",
   home: "M4 10.5 12 4l8 6.5V20H4v-9.5ZM10 20v-5h4v5",
