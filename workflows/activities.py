@@ -184,6 +184,12 @@ async def run_microagent(req_dict: dict[str, Any]) -> dict[str, Any]:
                 role=req.role, status="ok", has_output=bool(loop_result.output),
                 text=_transcript_text(req.role, inputs, loop_result.output),
             )
+            if req.role == "enquiry-generic" and (loop_result.output or {}).get("grounded") is False:
+                # Nothing the shop gave answers it: the owner gets the question.
+                from tenancy.asks import ask
+                question = str(inputs.get("question") or "").strip()
+                if question:
+                    ask(req.tenant_id, req.session_id, req.user_id, question)
 
         return asdict(MicroagentResult(
             role=req.role,

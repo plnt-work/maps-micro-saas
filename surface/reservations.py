@@ -15,6 +15,7 @@ never from an email or id the caller types:
     GET  /v1/reservations/identity      → {"user_id"}  (sets the guest cookie once)
     GET  /v1/reservations
     POST /v1/reservations/{tenant_id}/{booking_id}/cancel
+    POST /v1/reservations/{tenant_id}/{booking_id}/move   {"slot"}
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel
 
 from surface.auth_deps import (
     GUEST_COOKIE, GUEST_TTL, SESSION_COOKIE, guest_user_id, secure_cookies, verify_session_cookie,
@@ -31,8 +33,13 @@ from surface.auth_deps import (
 
 router = APIRouter(prefix="/v1/reservations", tags=["reservations"])
 
-# A booking the customer can still see/act on. Cancelled/failed drop off.
+# A booking the customer can still act on.
 _ACTIVE = {"confirmed", "pending_payment"}
+
+# Earlier bookings (gone by, cancelled or missed) are listed this far back,
+# and this many at most, so a customer can book the same place again.
+_EARLIER_DAYS = 90
+_EARLIER_MAX = 20
 
 _GUEST_TOKEN = re.compile(r"[0-9a-f]{64}")
 
@@ -85,38 +92,58 @@ def identity(request: Request, response: Response) -> dict[str, str]:
 
 @router.get("")
 def my_reservations(request: Request) -> dict[str, Any]:
-    """The caller's active bookings across all businesses, soonest first."""
+    """The caller's bookings across all businesses: those coming up, soonest
+    first, then earlier ones (gone by, cancelled or missed), latest first.
+    `upcoming` says which is which, by each business's own clock."""
+    from datetime import timedelta
+
     from surface.admin import _list_tenant_ids, _load_meta
+    from surface.admin_v2 import _service_of
+    from tenancy import clock
     from workflows.bookings_store import bookings_for
 
     user_id, email = _caller(request)
     if not user_id and not email:
         return {"reservations": []}
 
-    out: list[dict[str, Any]] = []
+    ahead: list[dict[str, Any]] = []
+    behind: list[dict[str, Any]] = []
     for tid in _list_tenant_ids():
         meta = _load_meta(tid)
         if meta is None:
             continue
         biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
         biz_name = str(biz.get("name") or meta.get("display_name") or tid)
+        now = clock.now(tid)
+        since = (now - timedelta(days=_EARLIER_DAYS)).isoformat(timespec="seconds")
         rows, _ = bookings_for(tid).list_all()
         for b in rows:
-            if b.status not in _ACTIVE or not _owns(b, user_id, email):
+            if not _owns(b, user_id, email):
                 continue
-            out.append({
+            upcoming = b.status in _ACTIVE and b.slot >= now.isoformat(timespec="seconds")
+            # An unpaid hold that has gone by was never a booking.
+            if not upcoming and (b.status == "pending_payment" or b.slot < since):
+                continue
+            (ahead if upcoming else behind).append({
                 "tenant_id": tid,
                 "booking_id": b.booking_id,
                 "business_name": b.business_name or biz_name,
                 "slot": b.slot,
                 "party_size": b.party_size,
                 "status": b.status,
+                "upcoming": upcoming,
+                "service": _service_of(b.notes),
+                "address": str(biz.get("address") or ""),
+                "lat": biz.get("lat"),
+                "lng": biz.get("lng"),
+                "place_id": str(biz.get("place_id") or ""),
                 "deposit_cents": b.deposit_cents,
                 "payment_status": b.payment_status,
                 "currency": b.currency,
             })
-    out.sort(key=lambda r: _slot_epoch(r["slot"]))
-    return {"reservations": out}
+    ahead.sort(key=lambda r: _slot_epoch(r["slot"]))
+    behind.sort(key=lambda r: _slot_epoch(r["slot"]), reverse=True)
+    return {"reservations": ahead + behind[:_EARLIER_MAX]}
 
 
 def cancel_booking(tenant_id: str, b, *, by: str) -> dict[str, Any]:
@@ -189,3 +216,55 @@ def cancel_reservation(
     if not _owns(b, user_id, email):
         raise HTTPException(403, "this booking was made from another browser or account")
     return cancel_booking(tenant_id, b, by="guest")
+
+
+class MoveRequest(BaseModel):
+    slot: str
+
+
+@router.post("/{tenant_id}/{booking_id}/move")
+async def move_reservation(
+    tenant_id: str, booking_id: str, body: MoveRequest, request: Request,
+) -> dict[str, Any]:
+    """Move a booking the caller owns to another free time. The business sees
+    it in its feed; the reminder follows the new time."""
+    from surface.admin import _load_meta
+    from surface.admin_v2 import _SLOT_RE, move_to
+    from tenancy.notifications import append as feed_append
+    from workflows.activities import _fmt_slot
+    from workflows.bookings_store import bookings_for
+
+    if _load_meta(tenant_id) is None:
+        raise HTTPException(404, f"tenant {tenant_id!r} not found")
+    if not re.fullmatch(_SLOT_RE, body.slot):
+        raise HTTPException(422, "slot must be a time like 2026-01-05T17:30:00")
+    b = bookings_for(tenant_id).get(booking_id)
+    if b is None:
+        raise HTTPException(404, "booking not found")
+    user_id, email = _caller(request)
+    if not _owns(b, user_id, email):
+        raise HTTPException(403, "this booking was made from another browser or account")
+    await move_to(tenant_id, b, body.slot)
+    if body.slot != b.slot:
+        who = b.customer_name or "A customer"
+        feed_append(
+            tenant_id, kind="booking_moved",
+            title=f"{who} moved their booking to {_fmt_slot(body.slot)}",
+            body=f"It was {_fmt_slot(b.slot)}.",
+            data={"booking_id": booking_id, "slot": body.slot},
+            key=f"{booking_id}@{body.slot}",
+        )
+    return {"status": "moved", "slot": body.slot}
+
+
+@router.get("/replies/{tenant_id}")
+def my_replies(tenant_id: str, request: Request) -> dict[str, Any]:
+    """What a business wrote back to this person in its chat: answers to what
+    its helper could not answer, and anything else the owner said. Only the
+    caller's own."""
+    from tenancy.asks import replies_to
+
+    user_id, _ = _caller(request)
+    return {"replies": [
+        {"id": e["id"], "ts": e["ts"], "text": e["text"]} for e in replies_to(tenant_id, user_id)
+    ]}

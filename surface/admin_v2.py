@@ -22,7 +22,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field, field_validator
@@ -69,6 +69,7 @@ def _ledger_to_booking(b) -> dict[str, Any]:
         "deposit_cents": b.deposit_cents,
         "payment_status": b.payment_status,
         "currency": b.currency,
+        "came": b.came_at is not None,
     }
 
 
@@ -91,6 +92,7 @@ def _order_to_booking(order) -> dict[str, Any]:
         "deposit_cents": None,
         "payment_status": None,
         "currency": None,
+        "came": False,
     }
 
 
@@ -352,6 +354,11 @@ class BookingNoShow(BaseModel):
     no_show: bool
 
 
+class BookingVisit(BaseModel):
+    """How a visit went: came, did not come, or "" for not marked yet."""
+    outcome: Literal["came", "no_show", ""]
+
+
 def _standing_booking(tid: str, bid: str):
     from workflows.bookings_store import bookings_for
 
@@ -411,24 +418,40 @@ def cancel_booking(tid: str, bid: str) -> dict[str, Any]:
     return cancel(tid, _standing_booking(tid, bid), by="business")
 
 
-@router.post("/tenants/{tid}/bookings/{bid}/move")
-async def move_booking(tid: str, bid: str, body: BookingMove) -> dict[str, Any]:
-    """Move a booking to another time that is free. The customer is told by
-    email, and their reminder is set again for the new time."""
-    from services import email
+async def move_to(tid: str, b, slot: str) -> str:
+    """Move a standing booking to a free time and set its reminder again for
+    the new time. The owner's Move and the customer's Change time both come
+    through here; each tells the other side in its own way. Returns the
+    business's name for that message."""
     from surface.payments import schedule_reminder
     from surface.reservations import _business_name
-    from workflows.activities import _fmt_slot, booking_slugs, day_slots, slot_capacity
+    from workflows.activities import booking_slugs, day_slots, slot_capacity
     from workflows.bookings_store import SlotFull, bookings_for
 
-    b = _standing_booking(tid, bid)
     try:
-        moved = bookings_for(tid).move(bid, body.slot, capacity=slot_capacity(tid, body.slot))
+        moved = bookings_for(tid).move(b.booking_id, slot, capacity=slot_capacity(tid, slot))
     except SlotFull as e:
         raise HTTPException(409, _FULL) from e
     if moved == "not_standing":
         raise HTTPException(409, "A cancelled booking cannot be moved.")
     name = b.business_name or _business_name(tid)
+    slugs = booking_slugs(tid)
+    minutes = b.reminder_minutes or (day_slots(tid, slugs[0], slot[:10])["reminder_minutes"] if slugs else 0)
+    if minutes and b.status == "confirmed":
+        await schedule_reminder(tid, b.booking_id, slot, int(minutes), name)
+    return name
+
+
+@router.post("/tenants/{tid}/bookings/{bid}/move")
+async def move_booking(tid: str, bid: str, body: BookingMove) -> dict[str, Any]:
+    """Move a booking to another time that is free. The customer is told by
+    email, and their reminder is set again for the new time."""
+    from services import email
+    from workflows.activities import _fmt_slot
+    from workflows.bookings_store import bookings_for
+
+    b = _standing_booking(tid, bid)
+    name = await move_to(tid, b, body.slot)
     if b.customer_email and body.slot != b.slot:
         email.send_email(
             to=b.customer_email,
@@ -436,25 +459,27 @@ async def move_booking(tid: str, bid: str, body: BookingMove) -> dict[str, Any]:
             body=(f"{name} has moved your booking from {_fmt_slot(b.slot)} to {_fmt_slot(body.slot)}.\n\n"
                   "If the new time does not suit you, reply to them or cancel from their page."),
         )
-    slugs = booking_slugs(tid)
-    minutes = b.reminder_minutes or (day_slots(tid, slugs[0], body.slot[:10])["reminder_minutes"] if slugs else 0)
-    if minutes and b.status == "confirmed":
-        await schedule_reminder(tid, bid, body.slot, int(minutes), name)
+    return _ledger_to_booking(bookings_for(tid).get(bid))
+
+
+@router.post("/tenants/{tid}/bookings/{bid}/visit")
+def mark_visit(tid: str, bid: str, body: BookingVisit) -> dict[str, Any]:
+    """Mark that the customer came or did not come, or take the mark back."""
+    from tenancy import clock
+    from workflows.bookings_store import bookings_for
+
+    b = _standing_booking(tid, bid)
+    if body.outcome and b.slot > clock.now_iso(tid):
+        raise HTTPException(409, "This booking has not happened yet.")
+    if bookings_for(tid).mark_visit(bid, body.outcome) == "not_standing":
+        raise HTTPException(409, "Only a confirmed booking can be marked.")
     return _ledger_to_booking(bookings_for(tid).get(bid))
 
 
 @router.post("/tenants/{tid}/bookings/{bid}/no-show")
 def mark_no_show(tid: str, bid: str, body: BookingNoShow) -> dict[str, Any]:
-    """Record that the customer did not come, or take that back."""
-    from tenancy import clock
-    from workflows.bookings_store import bookings_for
-
-    b = _standing_booking(tid, bid)
-    if body.no_show and b.slot > clock.now_iso(tid):
-        raise HTTPException(409, "This booking has not happened yet.")
-    if bookings_for(tid).mark_no_show(bid, body.no_show) == "not_standing":
-        raise HTTPException(409, "Only a confirmed booking can be marked as a no show.")
-    return _ledger_to_booking(bookings_for(tid).get(bid))
+    """The older switch for a no show, kept for the console until it goes."""
+    return mark_visit(tid, bid, BookingVisit(outcome="no_show" if body.no_show else ""))
 
 
 @router.get("/tenants/{tid}/sessions")
@@ -515,11 +540,82 @@ def get_transcript(tid: str, sid: str) -> dict[str, Any]:
             "text": text,
             "ts": float(ts),
         })
+    # What the owner wrote in it, and the question still waiting there, if any.
+    from tenancy.asks import events, waiting
+
+    for e in events(tid):
+        if e.get("kind") == "reply" and e.get("session_id") == sid:
+            turns.append({"role": "owner", "text": str(e.get("text") or ""), "ts": float(e.get("ts") or 0)})
     turns.sort(key=lambda t: t["ts"])
+    open_ask = next((w for w in waiting(tid) if w.get("session_id") == sid), None)
     return {
         "business": {"name": str(business.get("name") or meta.get("display_name") or tid)},
         "transcript": turns,
+        "waiting": _ask_view(open_ask),
     }
+
+
+def _ask_view(ask: dict[str, Any] | None) -> dict[str, Any] | None:
+    return {"id": ask["id"], "text": ask["text"], "ts": ask["ts"]} if ask else None
+
+
+@router.get("/tenants/{tid}/chats")
+def list_chats(tid: str) -> dict[str, Any]:
+    """Every chat, newest first, with the owner's own replies counted in, and
+    in each the question that waits for the owner's answer, if one does."""
+    from tenancy.asks import events, waiting
+
+    chats = _aggregate_sessions(tid)
+    by_sid = {c["session_id"]: c for c in chats}
+    for e in events(tid):
+        c = by_sid.get(str(e.get("session_id") or ""))
+        if c is not None and e.get("kind") == "reply" and float(e.get("ts") or 0) >= float(c["last_message_at"]):
+            c["preview"], c["last_message_at"] = str(e.get("text") or ""), float(e["ts"])
+    open_asks = waiting(tid)
+    first_open: dict[str, dict[str, Any]] = {}
+    for w in open_asks:
+        first_open.setdefault(str(w.get("session_id") or ""), w)
+    for c in chats:
+        c["waiting"] = _ask_view(first_open.get(c["session_id"]))
+    chats.sort(key=lambda c: float(c["last_message_at"]), reverse=True)
+    return {"chats": chats, "waiting_count": len(open_asks)}
+
+
+class ChatReply(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    # When the reply answers a waiting question, also put it in the page's
+    # questions, so the helper answers it the next time.
+    keep: bool = True
+
+
+@router.post("/tenants/{tid}/sessions/{sid}/reply")
+def reply_in_chat(tid: str, sid: str, body: ChatReply) -> dict[str, Any]:
+    """The owner writes in a chat. It reaches the customer's own chat, and
+    answers the oldest question there that waits, if one does."""
+    from surface.admin import _load_meta, _save_meta
+    from tenancy.asks import reply, waiting
+
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(422, "Write something to send.")
+    open_ask = next((w for w in waiting(tid) if w.get("session_id") == sid), None)
+    user_id = str(open_ask["user_id"]) if open_ask else next(
+        (str(c["user_id"]) for c in _aggregate_sessions(tid) if c["session_id"] == sid), "",
+    )
+    if not user_id:
+        raise HTTPException(404, "chat not found")
+    sent = reply(tid, sid, user_id, text, ask_id=open_ask["id"] if open_ask else "")
+    kept = False
+    if open_ask and body.keep:
+        meta = _load_meta(tid)
+        if meta is not None:
+            q = str(open_ask["text"])
+            faqs = [f for f in meta.get("faqs") or []
+                    if isinstance(f, dict) and str(f.get("q", "")).strip().lower() != q.lower()]
+            meta["faqs"] = faqs + [{"q": q, "a": text}]
+            _save_meta(tid, meta)
+            kept = True
+    return {"reply": sent, "answered": open_ask["id"] if open_ask else None, "kept": kept}
 
 
 @router.get("/tenants/{tid}/overview")
@@ -557,11 +653,15 @@ def _service_of(notes: str | None) -> str:
 
 
 @router.get("/tenants/{tid}/stats")
-def get_stats(tid: str, days: int = 30) -> dict[str, Any]:
+def get_stats(
+    tid: str, days: int = 30, range_: int = Query(default=0, alias="range"),
+) -> dict[str, Any]:
     """The numbers on the owner's dashboard, for the last `days` days ending
-    today: per day series (page views, bookings made, chats started), this
-    week against the week before, what customers pressed on the page, the
-    next bookings, and the services booked most.
+    today: per day series (page views, bookings made, chats started, people
+    who did not come), this week against the week before, what customers
+    pressed on the page, the next bookings, the services booked most, and how
+    many questions the helper answered. `range` narrows the services, the
+    presses (`taps_range`) and the questions to the last so many days.
 
     Days are the business's own calendar days. A tenant with nothing yet
     gets zeros and empty lists, never an error."""
@@ -573,6 +673,7 @@ def get_stats(tid: str, days: int = 30) -> dict[str, Any]:
     if _load_meta(tid) is None:
         raise HTTPException(404, f"tenant {tid!r} not found")
     days = max(14, min(int(days), 90))
+    within = max(1, min(int(range_ or days), days))
     zone = clock.zone(tid)
     today = clock.now(tid).date()
     span = [(today - timedelta(days=n)).isoformat() for n in range(days - 1, -1, -1)]
@@ -598,8 +699,14 @@ def get_stats(tid: str, days: int = 30) -> dict[str, Any]:
         if b.user_contact:
             people_by_day[i].add(b.user_contact)
         service = _service_of(b.notes)
-        if service and b.status != "cancelled":
+        if service and b.status != "cancelled" and i >= days - within:
             services[service] = services.get(service, 0) + 1
+    # Did not come, on the day of the visit.
+    missed = [0] * days
+    for b in bookings_for(tid).list_all(status="no_show")[0]:
+        i = index.get(b.slot[:10])
+        if i is not None:
+            missed[i] += 1
 
     chats = [0] * days
     for s in _aggregate_sessions(tid):
@@ -620,6 +727,19 @@ def get_stats(tid: str, days: int = 30) -> dict[str, Any]:
         return len(set().union(*people_by_day[max(0, end - 7):end]))
 
     week_keys = {k: sum(counted.get(d, {}).get(k, 0) for d in span[-7:]) for k in stats.KINDS if k != "view"}
+    range_keys = {k: sum(counted.get(d, {}).get(k, 0) for d in span[-within:]) for k in stats.KINDS if k != "view"}
+
+    # Questions to the helper in the range, and those it handed to the owner.
+    from tenancy.asks import events as ask_events
+    from tenancy.asks import waiting
+    from tenancy.audit import read_events
+
+    from_ts = datetime.combine(today - timedelta(days=within - 1), datetime.min.time(), zone).timestamp()
+    asked = sum(1 for e in read_events(tid)
+                if e.get("role") == "enquiry-generic" and e.get("status") == "ok"
+                and float(e.get("ts") or 0) >= from_ts)
+    handed = sum(1 for e in ask_events(tid)
+                 if e.get("kind") == "asked" and float(e.get("ts") or 0) >= from_ts)
 
     now_iso = clock.now_iso(tid)
     holding, _ = bookings_for(tid).list_all()
@@ -632,12 +752,15 @@ def get_stats(tid: str, days: int = 30) -> dict[str, Any]:
         "views": views,
         "bookings": made,
         "chats": chats,
+        "no_shows": missed,
         "this_week": {"views": week(views, 0), "taps": week(taps_by_day, 0), "bookings": week(made, 0),
                       "chats": week(chats, 0), "customers": people(0)},
         "last_week": {"views": week(views, 7), "taps": week(taps_by_day, 7), "bookings": week(made, 7),
                       "chats": week(chats, 7), "customers": people(7)},
         # What customers pressed on the page in the last 7 days, by button.
         "taps": week_keys,
+        "taps_range": range_keys,
+        "questions": {"asked": max(asked, handed), "handed_on": handed, "waiting": len(waiting(tid))},
         "upcoming_total": len(upcoming),
         "upcoming": [{
             "booking_id": b.booking_id,
@@ -923,9 +1046,12 @@ def ask_page_helper(tid: str, body: HelperAsk) -> dict[str, Any]:
         if not ops:
             return {"say": say or "Tell me what you would like to change on your page.", "proposal": None}
         try:
-            page.apply_ops(meta, ops, version)
+            after = page.apply_ops(meta, ops, version)
         except page.PageError as e:
             refused = str(e)
+            continue
+        if _unchanged(page.view(meta), page.view(after)):
+            refused = "that leaves the page as it is"
             continue
         return {"say": say or "Here is what I would change.",
                 "proposal": {"version": version, "ops": ops, "changes": page.describe_ops(meta, ops)}}
@@ -934,6 +1060,11 @@ def ask_page_helper(tid: str, body: HelperAsk) -> dict[str, Any]:
                "Try saying it another way, or make the change by hand.",
         "proposal": None,
     }
+
+
+def _unchanged(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """The same page, whatever its version number says."""
+    return {**before, "version": 0} == {**after, "version": 0}
 
 
 class PublishPatch(BaseModel):
