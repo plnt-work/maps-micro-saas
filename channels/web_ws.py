@@ -114,7 +114,30 @@ def _booking_request(tenant_id: str, ctrl: dict[str, Any]) -> tuple[dict[str, An
     service = ctrl.get("service")
     if isinstance(service, str) and service.strip():
         req["service"] = " ".join(service.split())[:80]
+    if "party_size" in ctrl:
+        party, problem = _party(tenant_id, agent, ctrl["party_size"])
+        if problem:
+            return {}, problem
+        req["party_size"] = party
     return req, ""
+
+
+def _party(tenant_id: str, agent: str, value: Any) -> tuple[int, str]:
+    """How many people a booking is for, held to what the business's booking
+    agent takes: (people, problem)."""
+    from workflows.activities import agent_config, booking_slugs, party_range
+
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        return 0, "say how many people the booking is for"
+    slugs = booking_slugs(tenant_id)
+    slug = agent if agent in slugs else (slugs[0] if slugs else "")
+    allowed = party_range(slug, agent_config(tenant_id, slug)) if slug else None
+    if allowed is None:
+        return value, ""
+    lo, hi = allowed
+    if not lo <= value <= hi:
+        return 0, f"this place takes bookings for {lo} to {hi} people"
+    return value, ""
 
 
 @router.websocket("/v1/ws/{tenant_id}/{session_id}")

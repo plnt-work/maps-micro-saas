@@ -139,7 +139,7 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
     from surface.admin import _load_meta
     from surface.admin_v2 import _catalog_entry, _agents_dir, _installed_bundles, _read_config
     from tenancy import page
-    from workflows.activities import agent_slugs
+    from workflows.activities import agent_slugs, party_range
 
     meta = _load_meta(tid)
     if meta is None:
@@ -156,6 +156,7 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
         entry = _catalog_entry(slug) or {}
         bundle = bundles.get(slug)
         cfg = _read_config(bundle) if bundle is not None else {}
+        books = "create_booking" in (entry.get("tools") or [])
         agents.append({
             "slug": slug,
             "display_name": str(entry.get("display_name") or slug),
@@ -164,7 +165,10 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
             # booking UX (e.g. hide guest checkout when the agent forbids it).
             "allow_guest": bool(cfg.get("allow_guest", True)),
             # The page shows its Book button only when an agent can book.
-            "books": "create_booking" in (entry.get("tools") or []),
+            "books": books,
+            # [fewest, most] people a booking may be for; null when times are per
+            # stylist, or the agent takes no bookings.
+            "party": party_range(slug, cfg) if books else None,
         })
 
     faqs = meta.get("faqs") if isinstance(meta.get("faqs"), list) else []

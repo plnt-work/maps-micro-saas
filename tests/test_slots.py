@@ -420,3 +420,19 @@ def test_the_booking_fee_is_the_one_the_page_names_for_the_service(home, monkeyp
     app.include_router(router)
     r = TestClient(app).get(f"/v1/tenants/{TID}/slots", params={"date": DAY, "service": "Table for two"})
     assert r.status_code == 200 and r.json()["deposit_cents"] == 30000, r.text
+
+
+def test_the_party_sizes_an_owner_sets_hold_without_hours_of_their_own(home):
+    """A restaurant that left its hours to the business profile had its
+    party sizes thrown away with them: one to eight, whatever it said."""
+    from channels.web_ws import _booking_request
+    from workflows.activities import day_slots, party_range
+
+    _install("booking-restaurant", {"party_min": 2, "party_max": 12})
+    assert party_range("booking-restaurant", {"party_min": 2, "party_max": 12}) == [2, 12]
+    assert day_slots(TID, "booking-restaurant", DAY, party_size=10)["left"]   # within 2 to 12
+    req, problem = _booking_request(TID, {"slot": T10, "phone": "9876543210", "agent": "booking-restaurant",
+                                          "party_size": 10})
+    assert problem == "" and req["party_size"] == 10
+    assert _booking_request(TID, {"slot": T10, "phone": "9876543210", "agent": "booking-restaurant",
+                                  "party_size": 1})[1] == "this place takes bookings for 2 to 12 people"

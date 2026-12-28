@@ -275,9 +275,10 @@ def _config_to_schedule(slug: str, config: dict[str, Any]) -> dict[str, Any]:
     if lo is not None or hi is not None:
         schedule["party_size_range"] = [int(lo or 1), int(hi or 99)]
     if not schedule.get("open_hours"):
-        # No usable restaurant config → default (covers unknown slugs too,
-        # which are treated as restaurant-style time-slot bookings).
-        return dict(_DEFAULT_SCHEDULES.get(slug) or _DEFAULT_SCHEDULES["booking-restaurant"])
+        # No hours of its own → the default's (covers unknown slugs too, which
+        # are treated as restaurant-style time-slot bookings), keeping the
+        # party sizes and turn the owner did set.
+        return {**(_DEFAULT_SCHEDULES.get(slug) or _DEFAULT_SCHEDULES["booking-restaurant"]), **schedule}
     return schedule
 
 
@@ -391,6 +392,24 @@ def booking_slugs(tenant_id: str) -> list[str]:
             if "create_booking" in ((_catalog_entry(s) or {}).get("tools") or [])]
 
 
+def agent_config(tenant_id: str, slug: str) -> dict[str, Any]:
+    """The installed agent's config.json; empty when it is not installed."""
+    from surface.admin_v2 import _agents_dir, _installed_bundles, _read_config
+
+    bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
+    return _read_config(bundle_dir) if bundle_dir is not None else {}
+
+
+def party_range(slug: str, config: dict[str, Any]) -> list[int] | None:
+    """[fewest, most] people one booking may be for, or None for an agent
+    whose times are per stylist and not per party."""
+    schedule = _config_to_schedule(slug, config)
+    if "stylists" in schedule:
+        return None
+    lo, hi = schedule.get("party_size_range") or [1, 99]
+    return [int(lo), int(hi)]
+
+
 def day_slots(
     tenant_id: str, slug: str, date_iso: str, *, party_size: int = 2, service_name: str = "",
 ) -> dict[str, Any]:
@@ -408,12 +427,10 @@ def day_slots(
     """
     from providers.house_rules import HouseRulesAdapter, slot_time
     from surface.admin import _load_meta
-    from surface.admin_v2 import _agents_dir, _installed_bundles, _read_config
     from tenancy import clock
     from workflows.bookings_store import bookings_for
 
-    bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
-    config = _read_config(bundle_dir) if bundle_dir is not None else {}
+    config = agent_config(tenant_id, slug)
     schedule = _config_to_schedule(slug, config)
     meta = _load_meta(tenant_id) or {}
     biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}

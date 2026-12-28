@@ -95,6 +95,7 @@ async def test_the_page_books_with_the_model_down_and_refuses_a_taken_time(home)
             said = await _book(env, "web-asha", {
                 "slot": T10, "agent": "intake-clinic", "name": "Asha Kulkarni",
                 "phone": "9876543210", "notes": "Age: 42\nWhat is the problem?: knee pain",
+                "party_size": 3,
             })
             assert said["action"]["kind"] == "booking_confirmed", said
             assert said["action"]["slot"] == T10
@@ -108,6 +109,7 @@ async def test_the_page_books_with_the_model_down_and_refuses_a_taken_time(home)
             assert b.customer_phone == "9876543210"      # the number the business rings
             assert b.notes == "Age: 42\nWhat is the problem?: knee pain"
             assert b.vertical == "clinic"
+            assert b.party_size == 3                     # the people the customer picked
 
             # Someone else had the same free 10:00 on their screen.
             said = await _book(env, "web-ravi", {"slot": T10, "agent": "intake-clinic"})
@@ -210,3 +212,21 @@ def test_a_booking_from_the_page_comes_with_a_number_to_ring(home):
     assert asked("(020) 2543 1234") == ("02025431234", "")
     for not_a_number in (None, "", "call me", "12345", "9" * 16, "98765x43210", 9876543210):
         assert asked(not_a_number) == ("", refused), not_a_number
+
+
+def test_a_booking_is_for_as_many_people_as_the_place_takes(home):
+    """The page's booking screen had no way to say how many people were
+    coming, so every booking reached the business as one of unknown size."""
+    from channels.web_ws import _booking_request
+
+    def people(n) -> tuple[int, str]:
+        req, problem = _booking_request(TID, {"slot": T10, "phone": "9876543210", "party_size": n})
+        return req.get("party_size", 0), problem
+
+    assert people(3) == (3, "")
+    # The clinic's agent has no range of its own: one to eight, as for a table.
+    assert people(9) == (0, "this place takes bookings for 1 to 8 people")
+    for not_people in (0, -2, "4", 2.5, True, None):
+        assert people(not_people) == (0, "say how many people the booking is for"), not_people
+    # A frame that does not name the people still books, as before.
+    assert "party_size" not in _booking_request(TID, {"slot": T10, "phone": "9876543210"})[0]

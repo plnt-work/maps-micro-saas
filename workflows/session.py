@@ -456,10 +456,11 @@ class ConversationWorkflow:
             refuse("this business does not take bookings here yet")
             return
         self._selected_agent = slug
+        party = int(req.get("party_size") or 0)
         day = await workflow.execute_activity(
             "real_availability",
             args=[{"tenant_id": self._input.tenant_id, "slug": slug, "date": slot[:10],
-                   "today": self._today_iso(),
+                   "today": self._today_iso(), "party_size": party or 2,
                    "service_name": str(req.get("service") or "")}],
             start_to_close_timeout=timedelta(seconds=10),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3),
@@ -468,7 +469,7 @@ class ConversationWorkflow:
         if slot not in free:
             refuse("that time has just been taken, please pick another")
             return
-        self._pending = self._offer(best, [slot], day, 0)
+        self._pending = self._offer(best, [slot], day, party)
         trace: list[dict[str, Any]] = []
         if await self._handle_confirm_with_trace(
             trace, slot, direct=True,

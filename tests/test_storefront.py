@@ -147,7 +147,7 @@ def test_storefront_lists_enabled_agents_only(client):
     agents = r.json()["agents"]
     assert len(agents) == 1
     a = agents[0]
-    assert set(a) == {"slug", "display_name", "vertical", "allow_guest", "books"}
+    assert set(a) == {"slug", "display_name", "vertical", "allow_guest", "books", "party"}
     assert a["slug"] == "booking-restaurant"
     assert a["books"] is True  # it holds the create_booking tool
     assert a["display_name"] == "Table bookings"
@@ -166,3 +166,18 @@ def test_storefront_reflects_allow_guest_policy(client):
     agents = c.get(f"/v1/tenants/{TID}/storefront").json()["agents"]
     booking = next(a for a in agents if a["slug"] == "booking-restaurant")
     assert booking["allow_guest"] is False
+
+
+def test_the_page_is_told_how_many_people_a_booking_may_be_for(client):
+    """The booking screen offered no choice of people. It needs the range the
+    owner set, and nothing at all where times are per stylist."""
+    c, _ = client
+    _provision({"place_id": "p1", "name": "Bakasur", "address": "x"})
+    c.post(f"/v1/admin/tenants/{TID}/agents/booking-restaurant", headers=AUTH)
+    c.patch(f"/v1/admin/tenants/{TID}/agents/booking-restaurant", headers=AUTH, json={"config": {
+        "open_hours": {"mon": [["12:00", "14:00"]]}, "party_min": 2, "party_max": 6}})
+    c.post(f"/v1/admin/tenants/{TID}/agents/booking-salon", headers=AUTH)
+
+    agents = {a["slug"]: a for a in c.get(f"/v1/tenants/{TID}/storefront").json()["agents"]}
+    assert agents["booking-restaurant"]["party"] == [2, 6]
+    assert agents["booking-salon"]["party"] is None
