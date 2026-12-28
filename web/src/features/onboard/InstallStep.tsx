@@ -5,28 +5,20 @@ import type { MarketplaceAgent } from "@/lib/api/admin-v2";
 import { useBusiness, useMarketplace } from "@/lib/queries/admin";
 import { useInstallFirstAgent } from "@/lib/queries/onboard";
 import { fits, initFromSchema } from "@/features/agents/config-schema";
-import { Switch } from "@/features/page/editor/controls";
-import { Empty, Loading, Row, Rows, Section } from "@/features/console/parts";
 
 import { Next, Refused, Step } from "./parts";
 import { errText } from "./types";
 
 /**
- * Step 5: what the page can do for customers. Each agent is a row with a
- * switch: the ones made for this kind of business, already switched on. An
- * agent that takes bookings starts inside the business's own opening hours;
- * everything else about it (how long a booking lasts, reminders) keeps its
- * usual setting and is changed later under Agents.
+ * What the page can do for customers. Each helper is a row with a switch:
+ * the ones made for this kind of business, already switched on. A helper
+ * that takes bookings books inside the business's opening hours; everything
+ * else about it (how long a booking lasts, reminders) keeps its usual
+ * setting and is changed later, under Helpers.
  *
- * An agent that is already there (the page was refreshed) counts as added.
+ * A helper that is already there (the page was refreshed) counts as added.
  */
-export function InstallStep({
-  tenantId,
-  onInstalled,
-}: {
-  tenantId: string;
-  onInstalled: () => void;
-}) {
+export function InstallStep({ tenantId, onInstalled }: { tenantId: string; onInstalled: () => void }) {
   const marketQ = useMarketplace();
   const bizQ = useBusiness(tenantId);
   const install = useInstallFirstAgent();
@@ -70,41 +62,27 @@ export function InstallStep({
   };
 
   return (
-    <Step
-      title="What your page can do"
-      note="These answer customers and take bookings on your page, at any hour. Switch off what you do not want."
-    >
-      <Section>
-        {marketQ.isLoading || bizQ.isLoading ? (
-          <Loading />
-        ) : offered.length === 0 ? (
-          <Empty>Nothing can be added right now. You can add these later, under Agents.</Empty>
-        ) : (
-          <Rows>
-            {offered.map((a) => (
-              <Row
-                key={a.slug}
-                title={a.display_name}
-                note={a.description}
-                wrap
-                muted={!on(a)}
-                trailing={
-                  <Switch
-                    on={on(a)}
-                    label={`Add ${a.display_name}`}
-                    disabled={busy}
-                    onChange={(value) => setPicked({ ...picked, [a.slug]: value })}
-                  />
-                }
-              />
-            ))}
-          </Rows>
-        )}
-      </Section>
-      <p className="m-0 text-[14px] leading-5 text-bp-ink-2">
-        You set each one up in detail later, under Agents: how long a booking lasts, reminders, and more.
-      </p>
-      <Next busy={busy} disabled={marketQ.isLoading || bizQ.isLoading} onNext={() => void submit()} />
+    <Step title="What your page can do" note="These answer customers and take bookings on your page, at any hour. Switch off what you do not want.">
+      {marketQ.isPending || bizQ.isPending ? (
+        <div className="group" style={{ height: 200 }} aria-busy />
+      ) : offered.length === 0 ? (
+        <p className="t-sub">Nothing can be added right now. You can add these later, under Helpers.</p>
+      ) : (
+        <div className="group">
+          {offered.map((a) => (
+            <div key={a.slug} className="line" style={{ gap: 12, alignItems: "center", paddingTop: 12, paddingBottom: 12 }}>
+              <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", opacity: on(a) ? 1 : 0.7 }}>
+                <span className="t-head">{a.display_name}</span>
+                <span className="t-foot">{a.description}</span>
+              </span>
+              <button className="switch" type="button" role="switch" aria-checked={on(a)} aria-label={`Add ${a.display_name}`} disabled={busy}
+                onClick={() => setPicked({ ...picked, [a.slug]: !on(a) })} />
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="t-foot">You set each one up in detail later, under Helpers: how long a booking lasts, reminders, and more.</p>
+      <Next busy={busy} disabled={chosen.length === 0} onNext={() => void submit()} />
       {error && <Refused>{error}</Refused>}
     </Step>
   );

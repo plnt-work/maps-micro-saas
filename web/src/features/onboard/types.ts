@@ -1,4 +1,4 @@
-export const STEP_KEYS = ["signin", "claim", "slug", "location", "install", "menu", "done"] as const;
+export const STEP_KEYS = ["signin", "claim", "slug", "location", "hours", "install", "menu", "done"] as const;
 export type StepKey = (typeof STEP_KEYS)[number];
 
 /** Business selected (or manually entered) in the claim step, plus the
@@ -11,6 +11,9 @@ export interface ClaimedBusiness {
   address: string;
   lat?: number;
   lng?: number;
+  /** What kind of business, for one added by hand (Google listings carry
+   *  their own). It picks the helpers that suit it. */
+  category?: string;
   suggestedSlug: string;
 }
 

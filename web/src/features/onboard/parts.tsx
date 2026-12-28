@@ -1,27 +1,28 @@
 /**
- * The parts every sign up step is made of: a title, a line under it, and the
- * step's own form in a white card. They are the page editor's type and
- * spacing, so signing up reads like the rest of the app.
+ * The parts every sign up step is made of, in the clean design: a title and
+ * a line under it, the step's fields in white groups, rows to pick from, and
+ * the buttons at its foot. The same kit as the map and the owner's screens,
+ * so signing up reads like the rest of plnt.
  */
 import type { ReactNode } from "react";
 
-import { Btn } from "@/features/page/editor/controls";
+import { Ico } from "@/features/map/icons";
 
 export function Step({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[22px] leading-7 font-bold tracking-normal [font-stretch:90%]">{title}</h1>
-        {note && <p className="m-0 text-[15px] leading-[22px] text-bp-ink-2">{note}</p>}
+    <section style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      <div>
+        <h1 className="ob-title">{title}</h1>
+        {note && <p className="t-sub" style={{ marginTop: 6 }}>{note}</p>}
       </div>
       {children}
-    </div>
+    </section>
   );
 }
 
 /** What was refused, in a sentence. */
 export function Refused({ children }: { children: ReactNode }) {
-  return <p role="alert" className="m-0 rounded-[10px] bg-[#FDF3E7] px-3.5 py-2.5 text-[14px] leading-5">{children}</p>;
+  return <p className="alert" role="alert">{children}</p>;
 }
 
 /** The buttons at the foot of a step: carry on, and when the step can wait,
@@ -30,11 +31,35 @@ export function Next({
   label = "Continue", busy, disabled, onNext, onSkip,
 }: { label?: string; busy?: boolean; disabled?: boolean; onNext: () => void; onSkip?: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Btn kind="solid" className="min-w-[160px]" disabled={disabled || busy} onClick={onNext}>
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+      <button className="btn primary" type="button" disabled={disabled || busy} onClick={onNext} style={{ minWidth: 180 }}>
         {busy ? "Saving" : label}
-      </Btn>
-      {onSkip && <Btn kind="quiet" disabled={busy} onClick={onSkip}>Skip for now</Btn>}
+      </button>
+      {onSkip && <button className="btn plain" type="button" disabled={busy} onClick={onSkip}>Skip for now</button>}
     </div>
+  );
+}
+
+/** A labelled field: the label above, the input in a white group. */
+export function Field({ label, hint, bad, children }: { label: string; hint?: ReactNode; bad?: boolean; children: ReactNode }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span className="t-foot" style={{ padding: "0 4px", color: "var(--ink)", fontWeight: 600 }}>{label}</span>
+      <span className="group ob-field">{children}</span>
+      {hint && <span className="t-foot" style={{ padding: "0 4px", color: bad ? "var(--closed)" : undefined }}>{hint}</span>}
+    </label>
+  );
+}
+
+/** A row to open or pick, with a chevron, inside a `.group`. */
+export function Pick({ title, note, onPick, disabled }: { title: string; note?: string; onPick: () => void; disabled?: boolean }) {
+  return (
+    <button className="line ob-pick" type="button" onClick={onPick} disabled={disabled}>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", textAlign: "left" }}>
+        <span className="t-head">{title}</span>
+        {note && <span className="t-foot">{note}</span>}
+      </span>
+      <Ico name="chevron" size={16} style={{ transform: "rotate(-90deg)", color: "var(--ink-3)", flex: "none" }} />
+    </button>
   );
 }
