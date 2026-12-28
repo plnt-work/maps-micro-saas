@@ -31,7 +31,5 @@ export default function YourPage() {
     );
   }
 
-  const back = new URLSearchParams({ tenant: tenantId });
-  if (params.get("internal") === "true") back.set("internal", "true");
-  return <PageEditor tenantId={tenantId} backHref={`/console?${back.toString()}`} />;
+  return <PageEditor tenantId={tenantId} backHref={`/business/page?tenant=${encodeURIComponent(tenantId)}`} />;
 }

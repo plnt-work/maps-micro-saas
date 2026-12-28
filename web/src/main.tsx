@@ -7,6 +7,15 @@ import { TooltipProvider } from "@radix-ui/react-tooltip";
 import Home from "./features/map/Home";
 import ShopAsk from "./features/page/ShopPage";
 import Visits from "./features/chat/Visits";
+import OwnerApp from "./features/owner/OwnerApp";
+import Today from "./features/owner/Today";
+import Chats, { Thread } from "./features/owner/Chats";
+import Numbers from "./features/owner/Numbers";
+import PageTab from "./features/owner/PageTab";
+import Bookings from "./features/owner/Bookings";
+import Customers from "./features/owner/Customers";
+import Helpers from "./features/owner/Helpers";
+import Settings from "./features/owner/Settings";
 import Console from "./pages/Console";
 import Onboard from "./pages/Onboard";
 import Operator from "./pages/Operator";
@@ -45,6 +54,18 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="bookings" element={<Visits />} />
               <Route path=":slug" element={null} />
               <Route path=":slug/book" element={null} />
+            </Route>
+            {/* The owner's own screens: Today, Chats, Numbers, Your page. */}
+            <Route path="business" element={<OwnerApp />}>
+              <Route index element={<Today />} />
+              <Route path="/business/chats" element={<Chats />} />
+              <Route path="/business/chats/:sid" element={<Thread />} />
+              <Route path="/business/numbers" element={<Numbers />} />
+              <Route path="/business/page" element={<PageTab />} />
+              <Route path="/business/bookings" element={<Bookings />} />
+              <Route path="/business/customers" element={<Customers />} />
+              <Route path="/business/helpers" element={<Helpers />} />
+              <Route path="/business/settings" element={<Settings />} />
             </Route>
             <Route path="atlas" element={<Navigate to="/" replace />} />
             <Route path="console" element={<Console />} />
