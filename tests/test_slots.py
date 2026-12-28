@@ -436,3 +436,25 @@ def test_the_party_sizes_an_owner_sets_hold_without_hours_of_their_own(home):
     assert problem == "" and req["party_size"] == 10
     assert _booking_request(TID, {"slot": T10, "phone": "9876543210", "agent": "booking-restaurant",
                                   "party_size": 1})[1] == "this place takes bookings for 2 to 12 people"
+
+
+@pytest.mark.asyncio
+async def test_a_business_of_a_kind_it_typed_itself_books_by_appointment(home):
+    """A tailor or a tuition class could name its own kind, and then no agent
+    could take its bookings: the three were for tables, salons and clinics."""
+    from surface.admin import _load_meta, _save_meta
+    from workflows.activities import booking_slugs, day_slots
+    from workflows.session import _booking_agent
+
+    meta = _load_meta(TID)
+    meta["business"]["category"] = "Tailor"
+    _save_meta(TID, meta)
+    _install("booking-appointments", {"turn_minutes": 30, "capacity_per_slot": 1})
+    _install("enquiry-generic")
+
+    assert booking_slugs(TID) == ["booking-appointments"]
+    assert _booking_agent(["enquiry-generic", "booking-appointments"]) == "booking-appointments"
+    # Inside the business's own hours (Monday 10 to 1 and 5 to 8), every half hour.
+    times = [t[11:16] for t in day_slots(TID, "booking-appointments", DAY)["left"]]
+    assert times[:3] == ["10:00", "10:30", "11:00"] and "12:30" in times and "13:00" not in times
+    assert [s[11:16] if isinstance(s, str) else s for s in (await _offered("booking-appointments"))][:1] == ["10:00"]

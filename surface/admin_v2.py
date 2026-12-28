@@ -498,7 +498,7 @@ def list_sessions(
 # Micro-agent roles whose persisted `text` is a synthesized user-facing reply.
 _SAY_ROLES = {
     "synthesize_response", "booking-restaurant", "booking-salon",
-    "intake-clinic", "enquiry-generic",
+    "intake-clinic", "booking-appointments", "enquiry-generic",
 }
 
 

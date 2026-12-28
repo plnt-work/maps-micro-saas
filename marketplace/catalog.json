@@ -34,6 +34,17 @@
       "available": true
     },
     {
+      "slug": "booking-appointments",
+      "version": "0.1.0",
+      "display_name": "Appointments",
+      "description": "Books a time for your customers inside your opening hours, whatever kind of business you run.",
+      "vertical": "any",
+      "publisher": "plnt-official",
+      "tools": ["check_availability", "create_booking", "cancel_booking"],
+      "default_config": {"confirm_before_mutation": true},
+      "available": true
+    },
+    {
       "slug": "enquiry-generic",
       "version": "0.1.0",
       "display_name": "Questions and answers",

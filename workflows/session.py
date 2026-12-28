@@ -42,7 +42,7 @@ def provider_for_platform(platform: str) -> str:
 # Marketplace booking-capable agents, most-specialized first. The workflow
 # runs the classify→resolve→availability chain for any of these; the first
 # one the tenant has installed becomes the synthesizer voice for booking turns.
-_BOOKING_AGENTS = ("intake-clinic", "booking-salon", "booking-restaurant")
+_BOOKING_AGENTS = ("intake-clinic", "booking-salon", "booking-restaurant", "booking-appointments")
 
 # Human-facing labels for the "not enabled yet" graceful reply.
 _AGENT_LABELS = {
@@ -50,6 +50,7 @@ _AGENT_LABELS = {
     "booking-restaurant": "table booking",
     "booking-salon": "appointment booking",
     "intake-clinic": "clinic intake",
+    "booking-appointments": "appointment booking",
     "booking": "booking",
 }
 

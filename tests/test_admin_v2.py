@@ -273,10 +273,10 @@ def test_marketplace_catalog(client):
     r = c.get("/v1/marketplace/agents", headers=AUTH)
     assert r.status_code == 200
     agents = r.json()["agents"]
-    assert len(agents) == 5
+    assert len(agents) == 6
     slugs = {a["slug"] for a in agents}
     assert slugs == {
-        "booking-restaurant", "booking-salon", "intake-clinic",
+        "booking-restaurant", "booking-salon", "intake-clinic", "booking-appointments",
         "enquiry-generic", "review-responder",
     }
 

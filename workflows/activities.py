@@ -58,7 +58,7 @@ class MicroagentResult:
 # Roles whose output holds the synthesized user-facing reply.
 _SAY_ROLES = {
     "synthesize_response", "booking-restaurant", "booking-salon",
-    "intake-clinic", "enquiry-generic",
+    "intake-clinic", "booking-appointments", "enquiry-generic",
 }
 
 
@@ -316,7 +316,7 @@ def _resolve_date(date_hint: str, today_iso: str) -> str:
 # restaurant seats several tables at one time; anything else sees one customer.
 _DEFAULT_PER_SLOT = {"booking-restaurant": 5}
 # Minutes between slots when the hours come from the business profile.
-_PROFILE_STEP = {"intake-clinic": 30}
+_PROFILE_STEP = {"intake-clinic": 30, "booking-appointments": 30}
 # Google numbers the week from Sunday.
 _GOOGLE_DOW = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
