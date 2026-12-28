@@ -33,9 +33,13 @@ export function InstallStep({ tenantId, onInstalled }: { tenantId: string; onIns
   const all = (marketQ.data?.agents ?? []).filter((a) => a.available !== false);
   const offered = kind ? all.filter((a) => fits(a, kind)) : all;
   // Suggested: all of them for a business whose kind is known; when it is
-  // not, only the one that suits any business (answering questions), since
-  // nobody should start taking table bookings by accident.
-  const suggested = (a: MarketplaceAgent) => !!kind || a.vertical.split(",").some((v) => v.trim() === "any");
+  // not, only the ones that suit any business, since nobody should start
+  // taking table bookings by accident. Bookings come from the helper made
+  // for the kind, or from Appointments when no helper is made for it.
+  const anyKind = (a: MarketplaceAgent) => a.vertical.split(",").some((v) => v.trim() === "any");
+  const books = (a: MarketplaceAgent) => a.tools.includes("create_booking");
+  const ownBooker = !!kind && offered.some((a) => books(a) && !anyKind(a));
+  const suggested = (a: MarketplaceAgent) => (books(a) && anyKind(a) ? !ownBooker : !!kind || anyKind(a));
   const on = (a: MarketplaceAgent) => picked[a.slug] ?? suggested(a);
   const chosen = offered.filter(on);
 

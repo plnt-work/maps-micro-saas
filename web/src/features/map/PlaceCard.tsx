@@ -49,7 +49,7 @@ export default function PlaceCard({ b, far, onClose, onToast }: Props) {
     <div className="sheet-body card-body" style={{ padding: "2px 16px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", gap: 4, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 className="t-title">{b.name}</h2>
+          <h2 className="t-title">{b.name}{b.sample && <span className="tag">{say(lang, "sampleShop")}</span>}</h2>
           {b.name_local && <p className="t-local" lang={lang === "en" ? undefined : lang}>{b.name_local}</p>}
           <p className="meta" style={{ marginTop: 4 }}>
             {b.rating != null && (

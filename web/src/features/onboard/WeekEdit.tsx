@@ -10,7 +10,7 @@ import { DAYS, type WeekHours } from "./week";
 export function WeekEdit({ value, onChange, disabled }: { value: WeekHours; onChange: (w: WeekHours) => void; disabled?: boolean }) {
   const set = (day: string, spans: [string, string][]) => onChange({ ...value, [day]: spans });
   return (
-    <div className="group">
+    <div className="group wk">
       {DAYS.map((d) => {
         const spans = value[d.key] ?? [];
         const open = spans.length > 0;

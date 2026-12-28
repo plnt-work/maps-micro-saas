@@ -56,6 +56,8 @@ export interface StorefrontBusiness {
   /** A real place nobody has claimed yet: its page offers the claim, and has
    *  no booking or chat. */
   listing?: boolean;
+  /** A made up shop for trying plnt. */
+  sample?: boolean;
 }
 
 /** An installed + enabled agent for this tenant. `slug` is the routing key
