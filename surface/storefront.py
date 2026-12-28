@@ -44,7 +44,7 @@ router = APIRouter(prefix="/v1/tenants", tags=["storefront"])
 # Merchant-editable profile fields persisted in tenant.json.
 _SEED_FIELDS = (
     "name", "address", "lat", "lng", "category",
-    "phone", "website", "price_level", "summary", "hours",
+    "phone", "website", "price_level", "summary", "hours", "closed_dates",
 )
 
 
@@ -90,6 +90,11 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
     # tells a stranger this business is who it says it is (the moat, made
     # legible exactly where the customer decides whether to book/pay).
     profile["verified"] = is_verified(meta)
+    # restaurant, clinic, salon, gym or shop: the page's wording and pin follow it.
+    from tenancy.page import kind_of
+    profile["kind"] = kind_of(meta)
+    # A real place nobody has claimed: its page says so, and offers the claim.
+    profile["listing"] = bool(meta.get("listing"))
 
     # Layer live Google-owned fields (never persisted) over the seed.
     details = _live_details(str(biz.get("place_id") or ""))
@@ -124,7 +129,7 @@ def _may_open(meta: dict[str, Any], request: Request, authorization: str) -> boo
     from surface.auth_deps import SESSION_COOKIE, is_admin, manages, verify_session_cookie
     from surface.onboard import is_verified
 
-    if is_verified(meta) or is_admin(request, authorization):
+    if is_verified(meta) or meta.get("listing") or is_admin(request, authorization):
         return True
     return manages(meta, verify_session_cookie(request.cookies.get(SESSION_COOKIE, "")))
 
@@ -144,8 +149,10 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
 
     bundles = _installed_bundles(_agents_dir(tid))
     agents: list[dict[str, Any]] = []
-    # In the order they are tried: the page books with the first that can.
-    for slug in agent_slugs(tid):
+    # In the order they are tried: the page books with the first that can. A
+    # listing has none: nobody can book or chat on behalf of a business that
+    # has not joined.
+    for slug in ([] if meta.get("listing") else agent_slugs(tid)):
         entry = _catalog_entry(slug) or {}
         bundle = bundles.get(slug)
         cfg = _read_config(bundle) if bundle is not None else {}
