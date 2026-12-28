@@ -1,0 +1,585 @@
+[
+ {
+  "tenant_id": "hasya-dental",
+  "business": {
+   "name": "Hasya Dental Studio",
+   "category": "Dental clinic",
+   "address": "Karve Road, Kothrud, Pune 411038",
+   "lat": 18.5046,
+   "lng": 73.8131,
+   "tz": "Asia/Kolkata",
+   "summary": "Check ups, cleaning and fillings, by appointment."
+  },
+  "week": {
+   "mon": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "17:00",
+     "21:00"
+    ]
+   ],
+   "tue": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "17:00",
+     "21:00"
+    ]
+   ],
+   "wed": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "17:00",
+     "21:00"
+    ]
+   ],
+   "thu": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "17:00",
+     "21:00"
+    ]
+   ],
+   "fri": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "17:00",
+     "21:00"
+    ]
+   ],
+   "sat": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "17:00",
+     "21:00"
+    ]
+   ]
+  },
+  "page": {
+   "version": 1,
+   "sign": {
+    "colour": "royal-blue",
+    "name_local": "हास्य डेंटल स्टुडिओ"
+   },
+   "actions": [
+    {
+     "type": "book",
+     "label": "Book a check up",
+     "questions": [
+      {
+       "label": "What do you need?",
+       "required": true,
+       "choices": "Check up, Cleaning, Tooth pain, Braces"
+      },
+      {
+       "label": "First visit here?",
+       "required": false,
+       "choices": "Yes, No"
+      }
+     ]
+    },
+    {
+     "type": "ask",
+     "label": "Ask"
+    },
+    {
+     "type": "directions",
+     "label": "Directions"
+    }
+   ],
+   "sections": [
+    {
+     "id": "services",
+     "type": "services",
+     "title": "Treatments",
+     "on": true,
+     "data": {
+      "items": [
+       {
+        "name": "Check up",
+        "note": "15 minutes",
+        "price": "₹300",
+        "fee": "100"
+       },
+       {
+        "name": "Cleaning",
+        "note": "45 minutes",
+        "price": "₹1,200",
+        "fee": "200"
+       },
+       {
+        "name": "Filling",
+        "note": "Per tooth",
+        "price": "from ₹1,500",
+        "fee": ""
+       },
+       {
+        "name": "Braces consultation",
+        "note": "30 minutes",
+        "price": "₹500",
+        "fee": ""
+       }
+      ]
+     }
+    },
+    {
+     "id": "questions",
+     "type": "questions",
+     "title": "Common questions",
+     "on": true,
+     "data": {}
+    },
+    {
+     "id": "hours",
+     "type": "hours",
+     "title": "Hours and location",
+     "on": true,
+     "data": {}
+    }
+   ]
+  },
+  "faqs": [
+   {
+    "q": "Do you see children?",
+    "a": "Yes, from 4 years up."
+   },
+   {
+    "q": "Is there parking?",
+    "a": "Two wheelers in front, cars in the lane behind."
+   },
+   {
+    "q": "Can I pay by UPI?",
+    "a": "Yes, UPI, cards and cash."
+   }
+  ],
+  "agents": {
+   "intake-clinic": {},
+   "enquiry-generic": {}
+  }
+ },
+ {
+  "tenant_id": "saaj-salon",
+  "business": {
+   "name": "Saaj Salon",
+   "category": "Salon",
+   "address": "Paud Road, Kothrud, Pune 411038",
+   "lat": 18.5089,
+   "lng": 73.8034,
+   "tz": "Asia/Kolkata",
+   "summary": "Hair, beard and threading for everyone. Closed on Mondays."
+  },
+  "week": {
+   "tue": [
+    [
+     "10:00",
+     "20:00"
+    ]
+   ],
+   "wed": [
+    [
+     "10:00",
+     "20:00"
+    ]
+   ],
+   "thu": [
+    [
+     "10:00",
+     "20:00"
+    ]
+   ],
+   "fri": [
+    [
+     "10:00",
+     "20:00"
+    ]
+   ],
+   "sat": [
+    [
+     "10:00",
+     "20:00"
+    ]
+   ],
+   "sun": [
+    [
+     "10:00",
+     "20:00"
+    ]
+   ]
+  },
+  "page": {
+   "version": 1,
+   "sign": {
+    "colour": "rani-pink",
+    "name_local": "साज सलून"
+   },
+   "actions": [
+    {
+     "type": "book",
+     "label": "Book a seat",
+     "questions": [
+      {
+       "label": "Anything we should know?",
+       "required": false
+      }
+     ]
+    },
+    {
+     "type": "ask",
+     "label": "Ask"
+    },
+    {
+     "type": "directions",
+     "label": "Directions"
+    }
+   ],
+   "sections": [
+    {
+     "id": "services",
+     "type": "services",
+     "title": "Services",
+     "on": true,
+     "data": {
+      "items": [
+       {
+        "name": "Haircut",
+        "note": "30 minutes",
+        "price": "₹250",
+        "fee": "50"
+       },
+       {
+        "name": "Hair spa",
+        "note": "1 hour",
+        "price": "₹900",
+        "fee": "200"
+       },
+       {
+        "name": "Beard trim",
+        "note": "15 minutes",
+        "price": "₹120",
+        "fee": ""
+       },
+       {
+        "name": "Threading",
+        "note": "15 minutes",
+        "price": "₹60",
+        "fee": ""
+       }
+      ]
+     }
+    },
+    {
+     "id": "questions",
+     "type": "questions",
+     "title": "Common questions",
+     "on": true,
+     "data": {}
+    },
+    {
+     "id": "hours",
+     "type": "hours",
+     "title": "Hours and location",
+     "on": true,
+     "data": {}
+    }
+   ]
+  },
+  "faqs": [
+   {
+    "q": "Do you take walk ins?",
+    "a": "Yes, but with a booking you do not wait."
+   },
+   {
+    "q": "Do you do bridal make up?",
+    "a": "Yes. Book a consultation first so we can plan it with you."
+   },
+   {
+    "q": "Can I pay by UPI?",
+    "a": "Yes, UPI, cards and cash."
+   }
+  ],
+  "agents": {
+   "booking-salon": {
+    "services": [
+     {
+      "name": "Haircut",
+      "duration_min": 30
+     },
+     {
+      "name": "Hair spa",
+      "duration_min": 60
+     },
+     {
+      "name": "Beard trim",
+      "duration_min": 15
+     },
+     {
+      "name": "Threading",
+      "duration_min": 15
+     }
+    ],
+    "stylists": [
+     {
+      "name": "Rekha",
+      "hours": {
+       "tue": [
+        [
+         "10:00",
+         "20:00"
+        ]
+       ],
+       "wed": [
+        [
+         "10:00",
+         "20:00"
+        ]
+       ],
+       "thu": [
+        [
+         "10:00",
+         "20:00"
+        ]
+       ],
+       "fri": [
+        [
+         "10:00",
+         "20:00"
+        ]
+       ],
+       "sat": [
+        [
+         "10:00",
+         "20:00"
+        ]
+       ],
+       "sun": [
+        [
+         "10:00",
+         "20:00"
+        ]
+       ]
+      }
+     },
+     {
+      "name": "Imran",
+      "hours": {
+       "tue": [
+        [
+         "12:00",
+         "20:00"
+        ]
+       ],
+       "wed": [
+        [
+         "12:00",
+         "20:00"
+        ]
+       ],
+       "thu": [
+        [
+         "12:00",
+         "20:00"
+        ]
+       ],
+       "fri": [
+        [
+         "12:00",
+         "20:00"
+        ]
+       ],
+       "sat": [
+        [
+         "12:00",
+         "20:00"
+        ]
+       ],
+       "sun": [
+        [
+         "12:00",
+         "20:00"
+        ]
+       ]
+      }
+     }
+    ]
+   },
+   "enquiry-generic": {}
+  }
+ },
+ {
+  "tenant_id": "thali-ghar",
+  "business": {
+   "name": "Thali Ghar",
+   "category": "Restaurant",
+   "address": "Mayur Colony, Kothrud, Pune 411038",
+   "lat": 18.5021,
+   "lng": 73.8075,
+   "tz": "Asia/Kolkata",
+   "summary": "Unlimited Maharashtrian and Gujarati thalis, lunch and dinner."
+  },
+  "week": {
+   "mon": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ],
+   "tue": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ],
+   "wed": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ],
+   "thu": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ],
+   "fri": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ],
+   "sat": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ],
+   "sun": [
+    [
+     "12:00",
+     "15:30"
+    ],
+    [
+     "19:00",
+     "23:00"
+    ]
+   ]
+  },
+  "page": {
+   "version": 1,
+   "sign": {
+    "colour": "kesar-orange",
+    "name_local": "थाळी घर"
+   },
+   "actions": [
+    {
+     "type": "book",
+     "label": "Book a table",
+     "questions": [
+      {
+       "label": "Any occasion?",
+       "required": false,
+       "choices": "Birthday, Anniversary, Family lunch"
+      }
+     ]
+    },
+    {
+     "type": "ask",
+     "label": "Ask"
+    },
+    {
+     "type": "directions",
+     "label": "Directions"
+    }
+   ],
+   "sections": [
+    {
+     "id": "menu",
+     "type": "text",
+     "title": "Menu",
+     "on": true,
+     "data": {
+      "body": "Maharashtrian thali ₹320. Gujarati thali ₹350. Kids thali ₹180.\nUnlimited, refilled at your table."
+     }
+    },
+    {
+     "id": "questions",
+     "type": "questions",
+     "title": "Common questions",
+     "on": true,
+     "data": {}
+    },
+    {
+     "id": "hours",
+     "type": "hours",
+     "title": "Hours and location",
+     "on": true,
+     "data": {}
+    }
+   ]
+  },
+  "faqs": [
+   {
+    "q": "Is there a Jain thali?",
+    "a": "Yes, tell us when you book or when you sit down."
+   },
+   {
+    "q": "Can you seat a big family?",
+    "a": "Up to 12 people at one table, if you book."
+   },
+   {
+    "q": "Can I pay by UPI?",
+    "a": "Yes, UPI, cards and cash."
+   }
+  ],
+  "agents": {
+   "booking-restaurant": {
+    "turn_minutes": 30,
+    "party_min": 1,
+    "party_max": 12,
+    "capacity_per_slot": 6
+   },
+   "enquiry-generic": {}
+  }
+ }
+]

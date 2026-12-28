@@ -2,10 +2,14 @@
 a business that is already here is left alone, so what is changed on the phone
 is kept.
 
-The showcase: Sanjeevani Acupressure Clinic, the sample business from the
-laptop (showcase.json, with a made up phone number). It belongs to the first
-operator, so it is in their dashboard when they sign in. It is approved and
-its page opens from its link; Go live puts it on the map.
+The samples: Sanjeevani Acupressure Clinic, the sample business from the
+laptop (showcase.json, with a made up phone number), and three more made up
+shops in Kothrud, where the map opens (samples.json): a dental studio, a
+salon and a thali restaurant. Each is marked as a sample on its card and
+page, is live on the map, and takes real bookings from anyone trying plnt.
+They belong to the first operator, so a booking just made shows in their
+dashboard. A phone that already had Sanjeevani from before there were samples
+has it marked and put on the map once; after that it is left alone too.
 
 Listings: the real South Mumbai places in scripts/demo_seed.py, found on
 Google Maps with the Places key. They are on the map as businesses that have
@@ -24,29 +28,60 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
-def showcase() -> None:
+def _owner() -> str:
+    owners = [e.strip().lower() for e in os.environ.get("PLNT_CLOUD_OPERATORS", "").split(",") if e.strip()]
+    return owners[0] if owners else ""
+
+
+def _add_sample(data: dict) -> None:
+    """One sample shop, live on the map and taking bookings, for the first
+    operator. Its `week` (an owner's opening hours) is what the page shows
+    and what can be booked."""
     from surface.admin import _load_meta, provision_tenant_record
     from surface.admin_v2 import AgentInstall, install_agent
+    from workflows.activities import profile_hours
 
-    data = json.loads((ROOT / ".homedroid" / "showcase.json").read_text())
     tid = data["tenant_id"]
     if _load_meta(tid):
         return
-    owners = [e.strip().lower() for e in os.environ.get("PLNT_CLOUD_OPERATORS", "").split(",") if e.strip()]
-    if not owners:
-        print("seed: PLNT_CLOUD_OPERATORS is empty, so there is no one to give the showcase business to")
+    owner = _owner()
+    if not owner:
+        print(f"seed: PLNT_CLOUD_OPERATORS is empty, so there is no one to give {tid} to")
         return
-    provision_tenant_record(tid, display_name=data["business"]["name"], extra={
-        "owner_email": owners[0],
-        "business": data["business"],
+    business = dict(data["business"])
+    if data.get("week"):
+        business["open_hours"] = data["week"]
+        business["hours"] = profile_hours(data["week"])
+    provision_tenant_record(tid, display_name=business["name"], extra={
+        "owner_email": owner,
+        "business": business,
         "page": data["page"],
         "faqs": data["faqs"],
         "verification": {"status": "verified", "method": "operator"},
-        "published": False,
+        "published": True,
+        "sample": True,
     })
     for slug, config in data["agents"].items():
         install_agent(tid, slug, AgentInstall(config=config))
-    print(f"seed: the showcase business {tid} belongs to {owners[0]}")
+    print(f"seed: the sample {tid} belongs to {owner}")
+
+
+def showcase() -> None:
+    from surface.admin import _load_meta, _save_meta
+
+    data = json.loads((ROOT / ".homedroid" / "showcase.json").read_text())
+    meta = _load_meta(data["tenant_id"])
+    if meta is None:
+        _add_sample(data)
+    elif "sample" not in meta:
+        # Added before there were samples: mark it and put it on the map, once.
+        _save_meta(data["tenant_id"], {**meta, "sample": True, "published": True})
+        print(f"seed: {data['tenant_id']} is now a sample, on the map")
+
+
+def samples() -> None:
+    for data in json.loads((ROOT / ".homedroid" / "samples.json").read_text()):
+        _add_sample(data)
 
 
 def listings() -> None:
@@ -72,4 +107,5 @@ def listings() -> None:
 
 if __name__ == "__main__":
     showcase()
+    samples()
     listings()

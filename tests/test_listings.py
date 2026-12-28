@@ -118,7 +118,8 @@ def test_the_showcase_belongs_to_the_first_operator_and_keeps_their_changes(home
     meta = _load_meta("sanjeevani")
     shown = json.loads((ROOT / ".homedroid" / "showcase.json").read_text())
     assert meta["owner_email"] == "boss@example.com"
-    assert meta["verification"]["status"] == "verified" and meta["published"] is False
+    assert meta["verification"]["status"] == "verified"
+    assert meta["published"] is True and meta["sample"] is True
     assert meta["page"] == shown["page"] and meta["faqs"] == shown["faqs"]
     assert meta["business"]["phone"] == "+91 20 2543 1234"
     assert sorted(installed_enabled_slugs("sanjeevani")) == ["enquiry-generic", "intake-clinic"]
@@ -164,3 +165,62 @@ def test_real_places_are_listed_and_one_google_does_not_find_is_left_out(home, m
         assert "verification" not in meta and not meta.get("owner_email"), tid
         assert installed_enabled_slugs(tid) == [], tid
     assert _pins(_client()) == {tid: True for tid in listed}
+
+
+def test_a_phone_seeded_before_the_samples_has_its_showcase_marked_once(home, monkeypatch):
+    """The phone's Sanjeevani was added as a draft. It is marked as a sample
+    and put on the map once; an owner who takes it off the map later keeps it off."""
+    from surface.admin import _load_meta, _save_meta
+
+    seed = _seed()
+    monkeypatch.setenv("PLNT_CLOUD_OPERATORS", "boss@example.com")
+    seed.showcase()
+    meta = _load_meta("sanjeevani")
+    _save_meta("sanjeevani", {k: v for k, v in meta.items() if k != "sample"} | {"published": False})
+    seed.showcase()
+    assert _load_meta("sanjeevani")["sample"] is True and _load_meta("sanjeevani")["published"] is True
+
+    _save_meta("sanjeevani", {**_load_meta("sanjeevani"), "published": False})
+    seed.showcase()
+    assert _load_meta("sanjeevani")["published"] is False
+
+
+def test_the_samples_are_on_the_map_take_bookings_and_say_they_are_samples(home, monkeypatch):
+    """Every pin on the phone was a real place with a claim box, so nobody
+    shown plnt could book anything. The samples are made up, marked, and
+    bookable, and they belong to the operator who shows them."""
+    from microagents.loader import installed_enabled_slugs
+    from surface.admin import _load_meta, _save_meta
+    from tenancy import page
+    from workflows.activities import booking_slugs, day_slots
+
+    seed = _seed()
+    monkeypatch.setenv("PLNT_CLOUD_OPERATORS", "boss@example.com")
+    seed.samples()
+    data = {d["tenant_id"]: d for d in json.loads((ROOT / ".homedroid" / "samples.json").read_text())}
+    assert sorted(data) == ["hasya-dental", "saaj-salon", "thali-ghar"]
+    c = _client()
+    assert {tid: listing for tid, listing in _pins(c).items() if tid in data} == {tid: False for tid in data}
+    monday, tuesday = "2099-01-05", "2099-01-06"
+    for tid, d in data.items():
+        meta = _load_meta(tid)
+        assert meta["owner_email"] == "boss@example.com" and meta["sample"] is True, tid
+        assert meta["verification"]["status"] == "verified" and meta["published"] is True, tid
+        assert sorted(installed_enabled_slugs(tid)) == sorted(d["agents"]), tid
+        assert c.get(f"/v1/tenants/{tid}/storefront").json()["business"]["sample"] is True, tid
+        # The page is one its owner could have saved: every section passes the editor's checks.
+        for s in page.view(meta)["sections"]:
+            page._clean_fields(s["data"], page.SECTION_TYPES[s["type"]]["fields"], s["title"])
+        # Times to book inside the week the sample shows.
+        slug = booking_slugs(tid)[0]
+        day = tuesday if tid == "saaj-salon" else monday
+        first = min(day_slots(tid, slug, day)["left"])[11:16]
+        assert first == min(w[0][0] for w in d["week"].values()), tid
+    assert day_slots("saaj-salon", "booking-salon", monday)["left"] == {}    # closed on Mondays
+    assert page.service_fee(_load_meta("hasya-dental"), "Cleaning") == 200
+
+    # A second start leaves what the owner changed.
+    meta = _load_meta("thali-ghar")
+    _save_meta("thali-ghar", {**meta, "published": False})
+    seed.samples()
+    assert _load_meta("thali-ghar")["published"] is False
