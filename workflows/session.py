@@ -459,7 +459,8 @@ class ConversationWorkflow:
         day = await workflow.execute_activity(
             "real_availability",
             args=[{"tenant_id": self._input.tenant_id, "slug": slug, "date": slot[:10],
-                   "today": self._today_iso()}],
+                   "today": self._today_iso(),
+                   "service_name": str(req.get("service") or "")}],
             start_to_close_timeout=timedelta(seconds=10),
             retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), maximum_attempts=3),
         )

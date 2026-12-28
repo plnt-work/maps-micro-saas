@@ -182,7 +182,8 @@ def test_a_book_frame_is_checked_against_the_owners_questions(home):
     })
     assert problem == ""
     assert req == {"slot": T10, "agent": "intake-clinic", "name": "Asha Kulkarni",
-                   "phone": "9876543210", "notes": "For: Knee pain therapy\nAge: 42"}
+                   "phone": "9876543210", "notes": "For: Knee pain therapy\nAge: 42",
+                   "service": "Knee pain therapy"}
 
     assert _booking_request(TID, {"slot": T10, "answers": [{"label": "First visit?", "answer": "Yes"}]}) \
         == ({}, "Please answer: Age")

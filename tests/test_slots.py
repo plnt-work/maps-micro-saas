@@ -391,3 +391,32 @@ def test_the_chat_takes_today_from_the_business_clock(home):
     assert clock.offset_minutes(TID) == 330
     _set_business(tz="Asia/Kathmandu")
     assert clock.offset_minutes(TID) == 345
+
+
+def test_the_booking_fee_is_the_one_the_page_names_for_the_service(home, monkeypatch):
+    """One amount on the booking agent was charged for every booking, whatever
+    was booked. The fee now sits on each line of the price list."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.storefront import router
+    from tenancy import page
+    from workflows.activities import day_slots
+
+    _install("booking-restaurant", {"open_hours": {"mon": [["12:00", "14:00"]]}, "turn_minutes": 60,
+                                    "deposit_cents": 20000})
+    _save_meta(TID, page.apply_ops(_load_meta(TID), [{"op": "add_section", "type": "services", "data": {
+        "items": [{"name": "Table for two", "fee": "₹300"}, {"name": "Bar seat", "price": "₹500"}]}}], 0))
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_for_this_test")
+
+    def fee(service: str) -> int:
+        return day_slots(TID, "booking-restaurant", DAY, service_name=service)["deposit_cents"]
+
+    assert fee("Table for two") == 30000
+    assert fee("  table FOR two ") == 30000
+    assert fee("Bar seat") == 0           # a line with no fee costs nothing to book
+    assert fee("") == 20000               # no line picked: the agent's own amount
+    assert fee("Birthday cake") == 20000  # a line the page does not list, the same
+
+    app = FastAPI()
+    app.include_router(router)
+    r = TestClient(app).get(f"/v1/tenants/{TID}/slots", params={"date": DAY, "service": "Table for two"})
+    assert r.status_code == 200 and r.json()["deposit_cents"] == 30000, r.text

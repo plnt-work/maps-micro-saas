@@ -103,13 +103,18 @@ def _booking_request(tenant_id: str, ctrl: dict[str, Any]) -> tuple[dict[str, An
         phone = page.booking_phone(ctrl.get("phone"))
     except page.PageError as e:
         return {}, str(e)
-    return {
+    agent = str(ctrl.get("agent") or "")[:64]
+    req: dict[str, Any] = {
         "slot": slot,
-        "agent": str(ctrl.get("agent") or "")[:64],
+        "agent": agent,
         "name": " ".join(str(ctrl.get("name") or "").split())[:80],
         "phone": phone,
         "notes": notes,
-    }, ""
+    }
+    service = ctrl.get("service")
+    if isinstance(service, str) and service.strip():
+        req["service"] = " ".join(service.split())[:80]
+    return req, ""
 
 
 @router.websocket("/v1/ws/{tenant_id}/{session_id}")

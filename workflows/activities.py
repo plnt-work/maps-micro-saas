@@ -430,11 +430,16 @@ def day_slots(
     schedule = {**schedule, "closed_dates": closed_dates(biz)}
     # Booking policy the merchant configured — carried to the saga at confirm.
     # A deposit is a promise to the customer ("it holds your time"), so none is
-    # named while the service has no way to take one.
+    # named while the service has no way to take one. The fee is the one the
+    # page names for the service booked; the agent's own amount only covers a
+    # booking for no service the page lists.
     from services import payments
+    from tenancy import page
 
+    fee = page.service_fee(meta, service_name) if service_name else None
+    deposit = fee * 100 if fee is not None else int(config.get("deposit_cents") or 0)
     policy = {
-        "deposit_cents": int(config.get("deposit_cents") or 0) if payments.is_enabled() else 0,
+        "deposit_cents": deposit if payments.is_enabled() else 0,
         "reminder_minutes": int(config.get("reminder_minutes") or 0),
         "confirm_customer": bool(config.get("confirm_customer", False)),
     }

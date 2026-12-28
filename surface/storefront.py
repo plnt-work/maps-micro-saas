@@ -202,10 +202,12 @@ def post_seen(tid: str, body: Seen) -> Response:
 
 
 @router.get("/{tid}/slots")
-def get_slots(tid: str, date: str, agent: str = "") -> dict[str, Any]:
+def get_slots(tid: str, date: str, agent: str = "", service: str = "") -> dict[str, Any]:
     """One day's times for the page's booking screen, each with the places
     left in it (0: already booked, shown struck out). `agent` picks which of
     the business's booking agents; the first one when it is not named.
+    `service` is the line of the price list picked: its booking fee is the
+    deposit named.
 
         {"date", "agent", "slots": [{"time": ISO, "left": n}], "deposit_cents", "currency"}
 
@@ -224,7 +226,7 @@ def get_slots(tid: str, date: str, agent: str = "") -> dict[str, Any]:
     slug = agent if agent in slugs else (slugs[0] if slugs else "")
     if not slug:
         raise HTTPException(404, "this business does not take bookings here")
-    day = day_slots(tid, slug, date)
+    day = day_slots(tid, slug, date, service_name=" ".join(service.split())[:80])
     return {
         "date": date,
         "agent": slug,
