@@ -120,7 +120,7 @@ def test_bookings_list_and_filters(client):
             "booking_id", "user_id", "business_id", "slot",
             "status", "idempotency_key", "created_at",
             "party_size", "customer_name", "customer_email", "customer_phone", "vertical", "notes",
-            "deposit_cents", "payment_status", "currency",
+            "deposit_cents", "payment_status", "currency", "came",
         }
 
     r = c.get(f"/v1/admin/tenants/{TID}/bookings?status=cancelled", headers=AUTH)

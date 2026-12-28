@@ -186,3 +186,35 @@ def test_the_summary_is_written_from_the_operations_not_by_the_helper(c):
         "Show Hours and location",
     ]
     assert _load_meta(TID).get("page") is None   # describing saved nothing
+
+
+PARKING = [{"q": "Is there parking?", "a": "Two cars in front."}]
+
+
+def _faqs(c: TestClient) -> list:
+    return c.get(f"/v1/admin/tenants/{TID}/faqs", headers=ADMIN).json()["faqs"]
+
+
+def test_a_change_that_leaves_the_questions_out_keeps_them(c):
+    """Seen on an owner's phone: the helper sent a change to the questions
+    with no questions in it, and Apply emptied every one of them."""
+    c.put(f"/v1/admin/tenants/{TID}/faqs", headers=ADMIN, json={"faqs": PARKING})
+    r = c.post(f"{URL}/ops", headers=ADMIN, json={"version": _page(c)["version"], "ops": [
+        {"op": "update_section", "id": "questions", "data": {}},
+        {"op": "update_section", "id": "questions", "data": {"items": None}},
+    ]})
+    assert r.status_code == 200, r.text
+    assert _faqs(c) == PARKING
+    # Saying so still empties them.
+    c.post(f"{URL}/ops", headers=ADMIN, json={"version": _page(c)["version"], "ops": [
+        {"op": "update_section", "id": "questions", "data": {"items": []}}]})
+    assert _faqs(c) == []
+
+
+def test_a_proposal_that_changes_nothing_goes_back_to_the_helper(c, monkeypatch):
+    c.put(f"/v1/admin/tenants/{TID}/faqs", headers=ADMIN, json={"faqs": PARKING})
+    same = {"say": "Done.", "ops": [{"op": "update_section", "id": "questions", "data": {}}]}
+    m = _model(monkeypatch, same, same)
+    body = _ask(c, "Add that there is parking in front").json()
+    assert body["proposal"] is None and "leaves the page as it is" in body["say"]
+    assert len(m.seen) == 2 and _faqs(c) == PARKING

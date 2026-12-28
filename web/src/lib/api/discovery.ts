@@ -5,6 +5,7 @@
  * storefront. This replaces the local SAMPLE_BUSINESSES seed as the pin source
  * (the seed stays only behind ?demo=1 for pitch screenshots).
  */
+import type { StorefrontHours } from "./storefront";
 
 export interface AreaBusiness {
   tenant_id: string;
@@ -14,6 +15,23 @@ export interface AreaBusiness {
   lat: number;
   lng: number;
   category: string;
+  /** A real place nobody has claimed yet: no Book button, a claim line. */
+  listing?: boolean;
+  /** restaurant, clinic, salon, gym, shop, or empty. */
+  kind?: string;
+  /** The name in the shop's own script, as on its page. */
+  name_local?: string;
+  rating?: number | null;
+  user_rating_count?: number | null;
+  photo?: string;
+  hours?: StorefrontHours | null;
+  phone?: string;
+  /** It takes bookings here. */
+  books?: boolean;
+  book_label?: string;
+  whatsapp?: string;
+  /** Today's first free times, the shop's own clock, ISO without a zone. */
+  free?: string[];
 }
 
 export async function getAreaBusinesses(

@@ -2,45 +2,43 @@ import { useState } from "react";
 
 import { OnboardApiError, type Candidate } from "@/lib/api/onboard";
 import { useBusinessSearch, useClaimBusiness } from "@/lib/queries/onboard";
-import { Btn, FieldInput, Labelled } from "@/features/page/editor/controls";
-import { Loading, Row, Rows, Section } from "@/features/console/parts";
+import { Ico } from "@/features/map/icons";
 
-import { Next, Refused, Step } from "./parts";
+import { KINDS } from "./kinds";
+import { Field, Next, Pick, Refused, Step } from "./parts";
 import { manualPlaceId } from "./slug";
 import { errText, type ClaimedBusiness } from "./types";
 import { useDebouncedValue } from "./useDebouncedValue";
 
+
 /**
- * Step 2: find the business. A search of Google Maps as the owner types;
- * picking a result asks the server for a link to suggest and hands both up.
- * A business that is not on Google Maps is added by its name and address.
+ * Finding the business: a search of Google Maps as the owner types; picking
+ * a result asks the server for a link to suggest and hands both up. A
+ * business that is not on Google Maps is added by its name, address and
+ * kind.
  */
 export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => void }) {
   const [q, setQ] = useState("");
   const debouncedQ = useDebouncedValue(q);
   const searchQ = useBusinessSearch(debouncedQ);
   const claim = useClaimBusiness();
-
   const [manual, setManual] = useState(false);
   const [manualName, setManualName] = useState("");
   const [manualAddress, setManualAddress] = useState("");
+  const [kind, setKind] = useState("");
 
   const claimCandidate = (c: Candidate) => {
     claim.mutate(
       { place_id: c.place_id, name: c.name, address: c.address },
-      {
-        onSuccess: (d) =>
-          onClaimed({ place_id: c.place_id, name: c.name, address: c.address, lat: c.lat, lng: c.lng, suggestedSlug: d.slug }),
-      },
+      { onSuccess: (d) => onClaimed({ place_id: c.place_id, name: c.name, address: c.address, lat: c.lat, lng: c.lng, suggestedSlug: d.slug }) },
     );
   };
-
   const claimManual = () => {
     const name = manualName.trim();
-    if (!name) return;
+    if (!name || !kind) return;
     const address = manualAddress.trim();
     const place_id = manualPlaceId(name);
-    claim.mutate({ place_id, name, address }, { onSuccess: (d) => onClaimed({ place_id, name, address, suggestedSlug: d.slug }) });
+    claim.mutate({ place_id, name, address }, { onSuccess: (d) => onClaimed({ place_id, name, address, category: kind, suggestedSlug: d.slug }) });
   };
 
   const searching = searchQ.isFetching;
@@ -51,61 +49,52 @@ export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => vo
 
   return (
     <Step title="Find your business" note="Your page starts from its Google Maps listing: the name, address, hours and photos.">
-      <Labelled label="Business name and area">
-        <FieldInput
-          spec={{ type: "text", label: "Business name and area", max: 120 }}
-          value={q}
-          onChange={(v) => setQ(String(v))}
-          placeholder="Sanjeevani Clinic, Kothrud"
-        />
-      </Labelled>
-
+      <Field label="Business name and area">
+        <Ico name="search" size={18} sw={2.2} style={{ color: "var(--ink-2)", flex: "none" }} />
+        <input className="line-in" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sanjeevani Clinic, Kothrud" enterKeyHint="search" />
+      </Field>
       {searching ? (
-        <Section><Loading /></Section>
+        <div className="group" style={{ height: 120 }} aria-busy />
       ) : candidates.length > 0 && (
-        <Section>
-          <Rows>
-            {candidates.map((c) => (
-              <Row
-                key={c.place_id}
-                title={c.name}
-                note={[c.address, c.category?.replace(/_/g, " ")].filter(Boolean).join(", ")}
-                wrap
-                onOpen={() => !claim.isPending && claimCandidate(c)}
-              />
-            ))}
-          </Rows>
-        </Section>
+        <div className="group">
+          {candidates.map((c) => (
+            <Pick key={c.place_id} title={c.name} disabled={claim.isPending}
+              note={[c.address, c.category?.replace(/_/g, " ")].filter(Boolean).join(", ")}
+              onPick={() => claimCandidate(c)} />
+          ))}
+        </div>
       )}
-
       {signedOut && <Refused>{errText(searchQ.error)}</Refused>}
-
       {!manual ? (
         (nothing || candidates.length > 0) && (
-          <p className="m-0 text-[14px] leading-5 text-bp-ink-2">
+          <p className="t-sub">
             {nothing ? "Nothing found on Google Maps. Check the spelling, or add your business by hand." : "Not in the list?"}{" "}
-            <Btn kind="quiet" className="inline-flex h-9 px-2" onClick={() => setManual(true)}>Add it by hand</Btn>
+            <button className="d-link" type="button" onClick={() => setManual(true)} style={{ fontSize: 15 }}>Add it by hand</button>
           </p>
         )
       ) : (
-        <Section title="Add it by hand" note="For a business that is not on Google Maps.">
-          <div className="flex flex-col gap-4 px-5 py-4">
-            <Labelled label="Business name">
-              <FieldInput spec={{ type: "text", label: "Business name", max: 80 }} value={manualName} onChange={(v) => setManualName(String(v))} />
-            </Labelled>
-            <Labelled label="Address">
-              <FieldInput
-                spec={{ type: "text", label: "Address", max: 200 }}
-                value={manualAddress}
-                onChange={(v) => setManualAddress(String(v))}
-                placeholder="Street, area, city"
-              />
-            </Labelled>
-            <Next busy={claim.isPending} disabled={!manualName.trim()} onNext={claimManual} />
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div>
+            <p className="t-head">Add it by hand</p>
+            <p className="t-foot">For a business that is not on Google Maps.</p>
           </div>
-        </Section>
+          <Field label="Business name">
+            <input className="line-in" value={manualName} onChange={(e) => setManualName(e.target.value)} maxLength={80} />
+          </Field>
+          <Field label="Address">
+            <input className="line-in" value={manualAddress} onChange={(e) => setManualAddress(e.target.value)} maxLength={200} placeholder="Street, area, city" />
+          </Field>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <span className="t-foot" style={{ padding: "0 4px", color: "var(--ink)", fontWeight: 600 }}>What kind of business</span>
+            <div className="pills" role="radiogroup" aria-label="What kind of business">
+              {KINDS.map((k) => (
+                <button key={k} className={k === kind ? "pill on" : "pill"} type="button" role="radio" aria-checked={k === kind} onClick={() => setKind(k)}>{k}</button>
+              ))}
+            </div>
+          </div>
+          <Next busy={claim.isPending} disabled={!manualName.trim() || !kind} onNext={claimManual} />
+        </div>
       )}
-
       {claim.isError && <Refused>{errText(claim.error)}</Refused>}
     </Step>
   );

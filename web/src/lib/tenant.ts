@@ -9,9 +9,9 @@
 
 /** The app's own first path segments. A business cannot take one of these as
  *  its link (the server refuses them: RESERVED_SLUGS in surface/onboard.py). */
-const APP_ROUTES = new Set(["atlas", "console", "onboard", "operator", "your-page", "privacy"]);
+const APP_ROUTES = new Set(["atlas", "bookings", "business", "console", "onboard", "operator", "your-page", "privacy"]);
 
-const SLUG_PATH_RE = /^\/([a-z0-9][a-z0-9-]{2,40})\/?$/;
+const SLUG_PATH_RE = /^\/([a-z0-9][a-z0-9-]{2,40})(?:\/(?:book|ask))?\/?$/;
 
 /** The business a path is the page of, or null for the app's own routes. */
 export function pathTenant(pathname: string = window.location.pathname): string | null {

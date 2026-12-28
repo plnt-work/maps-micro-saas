@@ -44,16 +44,19 @@ def append(
     title: str,
     body: str,
     data: dict[str, Any] | None = None,
+    key: str = "",
 ) -> tuple[dict[str, Any], bool]:
     """Append one feed entry; returns (entry, created).
 
     Idempotent on id derived from (data["booking_id"], kind) — a retry
     after a successful write returns the existing entry with created=False.
+    `key` replaces the booking id in that when one booking can have several
+    entries of a kind (moved twice, to two times).
     """
     if not tenant_id:
         raise ValueError("append: tenant_id required")
     data = dict(data or {})
-    booking_id = str(data.get("booking_id") or "")
+    booking_id = key or str(data.get("booking_id") or "")
     nid = notification_id(booking_id, kind) if booking_id else (
         "ntf_" + hashlib.sha1(f"{time.time_ns()}:{kind}".encode()).hexdigest()[:12]
     )

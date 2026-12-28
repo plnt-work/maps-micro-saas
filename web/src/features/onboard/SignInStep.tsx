@@ -2,15 +2,13 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import { GOOGLE_START_URL, probeGoogleStart, logoutOnboard, type Me } from "@/lib/api/onboard";
-import { Btn } from "@/features/page/editor/controls";
-import { Row, Rows, Section } from "@/features/console/parts";
 
-import { Refused, Step } from "./parts";
+import { Pick, Refused, Step } from "./parts";
 
 /**
- * Step 1: sign in with Google.
+ * Signing in, with Google.
  *
- * The start endpoint is a full-page redirect, so the button navigates (never
+ * The start endpoint is a full page redirect, so the button navigates (never
  * fetches). A cheap probe first catches a site where sign in has not been set
  * up, so the owner is told in a sentence and not left on a page of code.
  * Someone already signed in sees their businesses, and can add another.
@@ -22,33 +20,26 @@ export function SignInStep({ me, onAddAnother }: { me: Me | null; onAddAnother: 
 
   // Signed in with no business yet: straight to finding it.
   if (me && me.tenants.length === 0 && !me.operator) return <Navigate to="/onboard?step=claim" replace />;
+
   if (me) {
     return (
       <Step title="Your businesses" note={`Signed in as ${me.email}.`}>
-        <Section>
-          {me.tenants.length === 0 ? (
-            <p className="m-0 px-5 py-5 text-[15px] leading-[22px] text-bp-ink-2">You have not added a business yet.</p>
-          ) : (
-            <Rows>
-              {me.tenants.map((t) => (
-                <Row
-                  key={t.tenant_id}
-                  title={t.business_name}
-                  note="Open its dashboard"
-                  onOpen={() => navigate(`/console?tenant=${encodeURIComponent(t.tenant_id)}`)}
-                />
-              ))}
-              {me.operator && (
-                <Row title="Claims to check" note="Approve the businesses waiting to go live" onOpen={() => navigate("/operator")} />
-              )}
-            </Rows>
-          )}
-        </Section>
-        <div className="flex flex-wrap gap-2">
-          <Btn onClick={onAddAnother}>Add another business</Btn>
-          <Btn kind="quiet" onClick={() => void logoutOnboard().then(() => window.location.reload())}>
+        {me.tenants.length === 0 && !me.operator ? (
+          <p className="t-sub">You have not added a business yet.</p>
+        ) : (
+          <div className="group">
+            {me.tenants.map((t) => (
+              <Pick key={t.tenant_id} title={t.business_name} note="Open its dashboard"
+                onPick={() => navigate(`/business?tenant=${encodeURIComponent(t.tenant_id)}`)} />
+            ))}
+            {me.operator && <Pick title="Claims to check" note="Approve the businesses waiting to go live" onPick={() => navigate("/operator")} />}
+          </div>
+        )}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <button className="btn primary" type="button" onClick={onAddAnother}>Add another business</button>
+          <button className="btn plain" type="button" onClick={() => void logoutOnboard().then(() => window.location.reload())}>
             Use another Google account
-          </Btn>
+          </button>
         </div>
       </Step>
     );
@@ -75,10 +66,11 @@ export function SignInStep({ me, onAddAnother }: { me: Me | null; onAddAnother: 
       title="Put your business on the map"
       note="Claim your business, set up its page, and take bookings from it. It takes about five minutes."
     >
-      <div>
-        <Btn kind="solid" className="min-w-[220px]" disabled={probing} onClick={() => void start()}>
-          Continue with Google
-        </Btn>
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <p className="t-sub" style={{ color: "var(--ink)" }}>
+          People near you find your page on the map, see your free times, book, and ask you things. You see it all on your phone.
+        </p>
+        <button className="btn primary wide" type="button" disabled={probing} onClick={() => void start()}>Continue with Google</button>
       </div>
       {problem && <Refused>{problem}</Refused>}
     </Step>

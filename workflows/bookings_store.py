@@ -68,6 +68,7 @@ _MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("confirm_customer", "INTEGER"),
     ("business_name", "TEXT"),
     ("customer_phone", "TEXT"),
+    ("came_at", "REAL"),
 )
 
 
@@ -107,6 +108,8 @@ class Booking:
     confirm_customer: int | None = None
     business_name: str | None = None
     customer_phone: str | None = None
+    # When the business marked that the customer came; None until then.
+    came_at: float | None = None
 
 
 class BookingsStore:
@@ -312,23 +315,31 @@ class BookingsStore:
             cx.execute("UPDATE bookings SET slot = ? WHERE booking_id = ?", (slot, booking_id))
             return "moved"
 
-    def mark_no_show(self, booking_id: str, no_show: bool) -> str:
-        """Record that the customer did not come, or take that back. Only a
-        confirmed booking can be marked, and only a no show unmarked. Returns
-        'updated', 'not_standing' or 'not_found'."""
-        was, now = ("confirmed", "no_show") if no_show else ("no_show", "confirmed")
+    def mark_visit(self, booking_id: str, outcome: str) -> str:
+        """Record how a visit went: "came", "no_show", or "" to take the mark
+        back. A confirmed booking can be marked, and a marked one marked again.
+        Returns 'updated', 'not_standing' or 'not_found'."""
+        if outcome not in ("came", "no_show", ""):
+            raise ValueError(f"mark_visit: unknown outcome {outcome!r}")
+        status = "no_show" if outcome == "no_show" else "confirmed"
+        came_at = time.time() if outcome == "came" else None
         with self._lock, self._connect() as cx:
             row = cx.execute(
                 "SELECT status FROM bookings WHERE booking_id = ?", (booking_id,),
             ).fetchone()
             if not row:
                 return "not_found"
-            if str(row["status"]) == now:
-                return "updated"
-            if str(row["status"]) != was:
+            if str(row["status"]) not in ("confirmed", "no_show"):
                 return "not_standing"
-            cx.execute("UPDATE bookings SET status = ? WHERE booking_id = ?", (now, booking_id))
+            cx.execute(
+                "UPDATE bookings SET status = ?, came_at = ? WHERE booking_id = ?",
+                (status, came_at, booking_id),
+            )
             return "updated"
+
+    def mark_no_show(self, booking_id: str, no_show: bool) -> str:
+        """The older switch: a no show, or not marked."""
+        return self.mark_visit(booking_id, "no_show" if no_show else "")
 
     # ------------------------------------------------------ inspect
 
@@ -428,6 +439,7 @@ def _row_to_booking(r: sqlite3.Row) -> Booking:
         confirm_customer=(int(r["confirm_customer"]) if "confirm_customer" in keys and r["confirm_customer"] is not None else None),
         business_name=(str(r["business_name"]) if "business_name" in keys and r["business_name"] is not None else None),
         customer_phone=(str(r["customer_phone"]) if "customer_phone" in keys and r["customer_phone"] is not None else None),
+        came_at=(float(r["came_at"]) if "came_at" in keys and r["came_at"] is not None else None),
     )
 
 

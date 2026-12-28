@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { openLine, weekRows } from "./hours.ts";
+import { openLine, openParts, weekRows } from "./hours.ts";
 import { actionBlocked, sectionEmpty } from "./rules.ts";
 import type { PageAction } from "./types.ts";
 
@@ -94,4 +94,14 @@ test("a section with nothing in it is empty", () => {
   assert.equal(sectionEmpty({ ...s, type: "photos", data: {} }, { ...bare, photos: [{ url: "/p/0" }] }), false);
   assert.equal(sectionEmpty({ ...s, type: "hours", data: {} }, bare), true);
   assert.equal(sectionEmpty({ ...s, type: "hours", data: {} }, { ...bare, address: "Karve Road" }), false);
+});
+
+
+test("the card's open line: the word in its colour, then the rest", () => {
+  assert.deepEqual(openParts(clinic, at(7, 11, 30)), { open: true, word: "Open", rest: "until 1 PM" });
+  // Opening within the hour says how soon, as the design's page does.
+  assert.deepEqual(openParts(clinic, at(7, 16, 50)), { open: false, word: "Closed.", rest: "Opens at 5 PM, in 10 minutes" });
+  assert.deepEqual(openParts(clinic, at(7, 14)), { open: false, word: "Closed.", rest: "Opens at 5 PM" });
+  assert.deepEqual(openParts(clinic, at(7, 21)), { open: false, word: "Closed.", rest: "Opens Tue at 10 AM" });
+  assert.equal(openParts({ periods: [] }, at(7, 12)), null);
 });

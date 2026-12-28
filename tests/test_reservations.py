@@ -77,8 +77,10 @@ def test_list_and_cancel_with_refund(home, monkeypatch):
     b = bookings_for("t1").get("bk1")
     assert b.status == "cancelled" and b.payment_status == "refunded"
 
-    # Cancelled → drops off the active list.
-    assert _listed(c) == []
+    # Cancelled: no longer coming up, listed among the earlier ones so the
+    # customer can book the same place again.
+    [after] = c.get("/v1/reservations").json()["reservations"]
+    assert after["booking_id"] == "bk1" and after["status"] == "cancelled" and after["upcoming"] is False
 
 
 def test_knowing_the_email_is_not_enough(home):
@@ -143,3 +145,59 @@ def test_signed_in_email_reaches_bookings_from_another_device(home):
     assert _listed(laptop) == ["bk5"]
     assert laptop.post("/v1/reservations/t2/bk6/cancel").status_code == 403
     assert laptop.post("/v1/reservations/t1/bk5/cancel").status_code == 200
+
+
+def test_coming_up_first_then_earlier_latest_first(home, monkeypatch):
+    """Your bookings shows what is coming up, soonest first, then what is
+    behind it, latest first. A booking whose time has gone by must not sit
+    under Coming up, where the customer could still be offered Change time."""
+    from datetime import datetime, timezone
+    from tenancy import clock
+
+    _provision("t1")
+    c, uid = _browser()
+    monkeypatch.setattr(clock, "_utcnow", lambda: datetime(2099, 1, 10, 6, 30, tzinfo=timezone.utc))  # noon in Pune
+    store = _seed("t1", "later", uid)                                   # 1 January 2099
+    store.move("later", "2099-01-20T10:00:00")
+    for bid, slot in (("soon", "2099-01-12T10:00:00"), ("went", "2099-01-05T10:00:00"),
+                      ("long", "2098-09-01T10:00:00")):
+        store.upsert_confirmed(idempotency_key=bid, booking_id=bid, business_id="b", slot=slot,
+                               user_contact=uid, status="confirmed", party_size=1)
+    store.upsert_confirmed(idempotency_key="old", booking_id="old", business_id="b",
+                           slot="2099-01-08T10:00:00", user_contact=uid, status="confirmed", party_size=1)
+    store.cancel("old", "changed my mind")
+
+    res = c.get("/v1/reservations").json()["reservations"]
+    assert [(r["booking_id"], r["upcoming"]) for r in res] == [
+        ("soon", True), ("later", True), ("old", False), ("went", False)]
+    # More than 90 days back is not listed.
+    assert "long" not in {r["booking_id"] for r in res}
+
+
+def test_a_customer_moves_their_own_booking(home, monkeypatch):
+    """Change time on Your bookings: only the browser that booked can move it,
+    only to a time that is free, and the business is told in its feed."""
+    from tenancy.notifications import list_notifications
+    from workflows.bookings_store import bookings_for
+
+    _provision("t1")
+    owner, uid = _browser()
+    stranger, _ = _browser()
+    _seed("t1", "bk1", uid, customer_name="Meera")
+    monkeypatch.setattr("workflows.activities.slot_capacity", lambda tid, slot: 1)
+
+    assert stranger.post("/v1/reservations/t1/bk1/move", json={"slot": "2099-01-01T21:00:00"}).status_code == 403
+    assert owner.post("/v1/reservations/t1/bk1/move", json={"slot": "tomorrow"}).status_code == 422
+    r = owner.post("/v1/reservations/t1/bk1/move", json={"slot": "2099-01-01T21:00:00"})
+    assert r.status_code == 200 and bookings_for("t1").get("bk1").slot == "2099-01-01T21:00:00"
+    [told] = [e for e in list_notifications("t1") if e["kind"] == "booking_moved"]
+    assert told["title"].startswith("Meera moved their booking")
+
+    # A second move to another time is a second line in the feed, not swallowed.
+    owner.post("/v1/reservations/t1/bk1/move", json={"slot": "2099-01-01T22:00:00"})
+    assert len([e for e in list_notifications("t1") if e["kind"] == "booking_moved"]) == 2
+
+    # A full time is refused and the booking stays where it was.
+    _seed("t1", "bk2", "someone-else")   # holds 2099-01-01T20:00:00
+    assert owner.post("/v1/reservations/t1/bk1/move", json={"slot": "2099-01-01T20:00:00"}).status_code == 409
+    assert bookings_for("t1").get("bk1").slot == "2099-01-01T22:00:00"

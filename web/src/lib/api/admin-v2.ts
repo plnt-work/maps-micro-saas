@@ -121,10 +121,20 @@ export interface StatsResponse {
   upcoming_total: number;
   upcoming: StatsUpcoming[];
   top_services: { name: string; count: number }[];
+  /** People marked as did not come, on the day of their visit. */
+  no_shows: number[];
+  /** What customers pressed, over `range` days. */
+  taps_range: Record<"book" | "ask" | "call" | "directions" | "whatsapp" | "link", number>;
+  /** Questions to the helper over `range` days, those it handed on, and those still waiting. */
+  questions: { asked: number; handed_on: number; waiting: number };
 }
 
-export async function getStats(tenantId: string): Promise<StatsResponse> {
-  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/stats`, { headers: headers() });
+/** `days` of daily series; `range` narrows the breakdowns to the last so many days. */
+export async function getStats(tenantId: string, days?: number, range?: number): Promise<StatsResponse> {
+  const q = new URLSearchParams();
+  if (days) q.set("days", String(days));
+  if (range) q.set("range", String(range));
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/stats${q.size ? `?${q}` : ""}`, { headers: headers() });
   if (!r.ok) throw new Error(`getStats ${r.status}`);
   return r.json();
 }
@@ -159,6 +169,8 @@ export interface Booking {
   deposit_cents?: number | null;
   payment_status?: string | null;
   currency?: string | null;
+  /** The business marked that the customer came. */
+  came?: boolean;
 }
 
 /** A refused change, carrying the server's own sentence when it gave one. */
@@ -219,6 +231,10 @@ export const cancelBooking = (tenantId: string, bookingId: string) =>
 /** Move to another free time: the customer is emailed and their reminder set again. */
 export const moveBooking = (tenantId: string, bookingId: string, slot: string) =>
   change<Booking>(`${bookingPath(tenantId, bookingId)}/move`, { slot });
+
+/** How a visit went: came, did not come, or "" to take the mark back. */
+export const markVisit = (tenantId: string, bookingId: string, outcome: "came" | "no_show" | "") =>
+  change<Booking>(`${bookingPath(tenantId, bookingId)}/visit`, { outcome });
 
 /** Record that the customer did not come, or take that back. */
 export const markNoShow = (tenantId: string, bookingId: string, noShow: boolean) =>
@@ -310,7 +326,44 @@ export interface TranscriptEntry {
 export interface TranscriptResponse {
   business: { name: string } | null;
   transcript: TranscriptEntry[];
+  /** The question in this chat the helper handed to the owner, while it waits. */
+  waiting?: WaitingAsk | null;
 }
+
+/** A question the helper could not answer, waiting for the owner. */
+export interface WaitingAsk {
+  id: string;
+  text: string;
+  /** Unix seconds. */
+  ts: number;
+}
+
+/** One chat, newest first, with who it is as far as the business knows. */
+export interface ChatRow {
+  session_id: string;
+  user_id: string;
+  message_count: number;
+  preview: string;
+  /** Unix seconds. */
+  last_message_at: number;
+  started_at: number;
+  name: string;
+  email: string;
+  phone: string;
+  waiting: WaitingAsk | null;
+}
+
+export async function listChats(tenantId: string): Promise<{ chats: ChatRow[]; waiting_count: number }> {
+  const r = await fetch(`${BASE}/tenants/${encodeURIComponent(tenantId)}/chats`, { headers: headers() });
+  if (!r.ok) throw new Error(`listChats ${r.status}`);
+  return r.json();
+}
+
+/** Write in a chat as the business. It answers the question waiting there,
+ *  if one is, and `keep` puts that answer on the page as well. */
+export const replyInChat = (tenantId: string, sessionId: string, text: string, keep: boolean) =>
+  change<{ answered: string | null; kept: boolean }>(
+    `/tenants/${encodeURIComponent(tenantId)}/sessions/${encodeURIComponent(sessionId)}/reply`, { text, keep });
 
 export async function getTranscript(
   tenantId: string,

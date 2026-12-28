@@ -44,7 +44,7 @@ router = APIRouter(prefix="/v1/tenants", tags=["storefront"])
 # Merchant-editable profile fields persisted in tenant.json.
 _SEED_FIELDS = (
     "name", "address", "lat", "lng", "category",
-    "phone", "website", "price_level", "summary", "hours",
+    "phone", "website", "price_level", "summary", "hours", "closed_dates",
 )
 
 
@@ -90,6 +90,9 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
     # tells a stranger this business is who it says it is (the moat, made
     # legible exactly where the customer decides whether to book/pay).
     profile["verified"] = is_verified(meta)
+    # restaurant, clinic, salon, gym or shop: the page's wording and pin follow it.
+    from tenancy.page import kind_of
+    profile["kind"] = kind_of(meta)
     # A real place nobody has claimed: its page says so, and offers the claim.
     profile["listing"] = bool(meta.get("listing"))
 

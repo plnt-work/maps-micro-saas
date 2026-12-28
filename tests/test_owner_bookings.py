@@ -156,6 +156,43 @@ def test_a_no_show_is_recorded_only_once_the_time_has_come(c, monkeypatch):
     assert mark(True, "bk_nothing").status_code == 404
 
 
+def test_came_or_did_not_come_once_the_time_has_come(c, monkeypatch):
+    """Today asks after every visit that has gone by: came, or did not come.
+    The mark is kept and shown, can be put right, and only a visit that
+    happened can take one."""
+    bid, gone = _customer_booking(), _customer_booking(slot=T1030)
+
+    def mark(outcome: str, which: str = bid):
+        return c.post(f"/v1/admin/tenants/{TID}/bookings/{which}/visit", json={"outcome": outcome})
+
+    def state(r):
+        return r.json()["status"], r.json()["came"]
+
+    assert mark("came").status_code == 409              # it is still to come
+    _at(monkeypatch, 2099, 1, 5, 5, 40)                 # 11:10 AM, an hour after it
+    assert state(mark("came")) == ("confirmed", True)
+    listed = c.get(f"/v1/admin/tenants/{TID}/bookings").json()["bookings"]
+    assert [b["came"] for b in listed if b["booking_id"] == bid] == [True]
+    assert state(mark("no_show")) == ("no_show", False)  # tapped the wrong one, put right
+    assert state(mark("came")) == ("confirmed", True)
+    assert state(mark("")) == ("confirmed", False)
+    assert mark("maybe").status_code == 422
+
+    c.post(f"/v1/admin/tenants/{TID}/bookings/{gone}/cancel")
+    assert mark("came", gone).status_code == 409 and _ledger(gone).came_at is None
+
+
+def test_numbers_count_who_did_not_come_on_the_day_of_the_visit(c, monkeypatch):
+    """Booked long before, missed today: it counts today, not on the day it
+    was booked."""
+    bid = _customer_booking()
+    _at(monkeypatch, 2099, 1, 5, 5, 40)
+    c.post(f"/v1/admin/tenants/{TID}/bookings/{bid}/visit", json={"outcome": "no_show"})
+    numbers = c.get(f"/v1/admin/tenants/{TID}/stats").json()
+    assert numbers["days"][-1] == DAY
+    assert numbers["no_shows"][-1] == 1 and sum(numbers["no_shows"]) == 1
+
+
 # ─────────────────────────────────────────────── what people are written
 
 
