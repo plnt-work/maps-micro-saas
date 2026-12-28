@@ -36,7 +36,7 @@ import { actionBlocked, directionsHref, located, sectionEmpty } from "./rules";
 import type { ActionType, PageAction, PageDoc, PageSection } from "./types";
 
 const ICON: Record<ActionType, IconName> = {
-  book: "book", ask: "ask", call: "phone", directions: "directions", whatsapp: "whatsapp", link: "share",
+  book: "book", ask: "ask", call: "phone", directions: "directions", whatsapp: "whatsapp", link: "external",
 };
 
 type Store = ReturnType<typeof useStorefront>;
@@ -140,7 +140,7 @@ export function ShopBody({ tenantId, business: b, page, agents, onClose, onToast
       <div className="shop-head">
         <div style={{ display: "flex", gap: 2, alignItems: "flex-start" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 className="t-name">{b.name}</h1>
+            <h1 className="t-name">{b.name}{b.sample && <span className="tag">{say(lang, "sampleShop")}</span>}</h1>
             {page.sign.name_local && (
               <p className="t-local" lang={lang === "en" ? undefined : lang} style={{ fontSize: 16, lineHeight: "22px" }}>{page.sign.name_local}</p>
             )}
@@ -174,7 +174,9 @@ export function ShopBody({ tenantId, business: b, page, agents, onClose, onToast
           </div>
         )}
 
-        {b.verified && (
+        {b.sample ? (
+          <p className="t-foot">{say(lang, "sampleNote")}</p>
+        ) : b.verified && (
           <p className="t-foot" style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Ico name="shield" size={18} sw={1.9} style={{ color: "var(--accent)" }} />
             {say(lang, "runByItself")}
@@ -334,7 +336,7 @@ function Section({ s, b, tenantId, agents, lang, spot, pin }: {
                 <span style={{ display: "block", fontSize: 17, color: "var(--accent-ink)", fontWeight: 600 }}>{l.label}</span>
                 {l.note && <span className="t-foot">{l.note}</span>}
               </span>
-              <Ico name="share" size={16} style={{ color: "var(--ink-3)" }} />
+              <Ico name="external" size={16} style={{ color: "var(--ink-3)" }} />
             </a>
           ))}
         </section>

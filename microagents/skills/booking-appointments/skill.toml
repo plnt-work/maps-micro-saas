@@ -1,0 +1,84 @@
+[meta]
+name = "booking-appointments"
+version = "0.1.0"
+description = "Appointments for a business of any kind: books a time inside its opening hours via classify -> resolve -> availability -> confirm-then-book."
+tags = ["booking", "appointments", "marketplace"]
+
+[runtime]
+model_hint = "small"
+tools = []
+max_steps = 1
+default_isolation = "process"
+
+[budget]
+tokens = 2_500
+wall_seconds = 15
+joules = 0
+
+[[requires.inputs]]
+name = "user_message"
+type = "string"
+description = "The customer's most recent message"
+example = "can I come in tomorrow at 11 for a fitting"
+
+[[requires.inputs]]
+name = "trace"
+type = "list"
+description = "List of {role, output} from the micro-agents that ran this turn"
+example = "[{role: classify_intent, output: {...}}, ...]"
+
+[response_schema]
+type = "object"
+required = ["say"]
+additionalProperties = false
+
+[response_schema.properties.say]
+type = "string"
+
+[response_schema.properties.action]
+type = ["object", "null"]
+
+[graph]
+can_spawn = []
+
+# House-rules config surfaced by the marketplace endpoint and rendered as the
+# install/settings form. No hours of its own: it books inside the business's.
+
+[config_schema.turn_minutes]
+type = "number"
+label = "How long one booking takes"
+unit = "minutes"
+default = 30
+
+[config_schema.capacity_per_slot]
+type = "number"
+label = "Bookings you can take at the same time"
+default = 1
+
+[config_schema.party_min]
+type = "number"
+label = "Fewest people one booking is for"
+default = 1
+
+[config_schema.party_max]
+type = "number"
+label = "Most people one booking is for"
+default = 10
+
+[config_schema.reminder_minutes]
+type = "number"
+label = "Remind the customer before the booking"
+unit = "minutes before"
+hint = "0 sends no reminder."
+default = 30
+
+[config_schema.confirm_customer]
+type = "boolean"
+label = "Email the customer when a booking is confirmed"
+default = true
+
+[config_schema.allow_guest]
+type = "boolean"
+label = "Let people book with only an email"
+hint = "Off means they sign in with Google first."
+default = true

@@ -210,7 +210,7 @@ def _stub_compute(req_dict: dict[str, Any]) -> dict[str, Any]:
     # clinic) share the {user_message, trace} → {say, action} contract, so the
     # stub synthesizes identically for all of them.
     if role in ("synthesize_response", "booking-restaurant", "booking-salon",
-                "intake-clinic"):
+                "intake-clinic", "booking-appointments"):
         return {"role": role, "output": _stub_synthesize(inputs), "steps": 1}
 
     if role == "enquiry-generic":

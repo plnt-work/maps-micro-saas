@@ -46,6 +46,8 @@ export interface BookRequest {
   phone: string;
   /** The service picked on the page, when one was. */
   service?: string;
+  /** How many people the booking is for, where the business takes a number. */
+  party_size?: number;
   /** Answers to the questions the owner put on the Book button. */
   answers: { label: string; answer: string }[];
 }

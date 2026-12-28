@@ -95,6 +95,8 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
     profile["kind"] = kind_of(meta)
     # A real place nobody has claimed: its page says so, and offers the claim.
     profile["listing"] = bool(meta.get("listing"))
+    # A made up shop for trying plnt: its page and card say so.
+    profile["sample"] = bool(meta.get("sample"))
 
     # Layer live Google-owned fields (never persisted) over the seed.
     details = _live_details(str(biz.get("place_id") or ""))
@@ -139,7 +141,7 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
     from surface.admin import _load_meta
     from surface.admin_v2 import _catalog_entry, _agents_dir, _installed_bundles, _read_config
     from tenancy import page
-    from workflows.activities import agent_slugs
+    from workflows.activities import agent_slugs, party_range
 
     meta = _load_meta(tid)
     if meta is None:
@@ -156,6 +158,7 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
         entry = _catalog_entry(slug) or {}
         bundle = bundles.get(slug)
         cfg = _read_config(bundle) if bundle is not None else {}
+        books = "create_booking" in (entry.get("tools") or [])
         agents.append({
             "slug": slug,
             "display_name": str(entry.get("display_name") or slug),
@@ -164,7 +167,10 @@ def get_storefront(tid: str, request: Request, authorization: str = Header(defau
             # booking UX (e.g. hide guest checkout when the agent forbids it).
             "allow_guest": bool(cfg.get("allow_guest", True)),
             # The page shows its Book button only when an agent can book.
-            "books": "create_booking" in (entry.get("tools") or []),
+            "books": books,
+            # [fewest, most] people a booking may be for; null when times are per
+            # stylist, or the agent takes no bookings.
+            "party": party_range(slug, cfg) if books else None,
         })
 
     faqs = meta.get("faqs") if isinstance(meta.get("faqs"), list) else []
@@ -202,10 +208,12 @@ def post_seen(tid: str, body: Seen) -> Response:
 
 
 @router.get("/{tid}/slots")
-def get_slots(tid: str, date: str, agent: str = "") -> dict[str, Any]:
+def get_slots(tid: str, date: str, agent: str = "", service: str = "") -> dict[str, Any]:
     """One day's times for the page's booking screen, each with the places
     left in it (0: already booked, shown struck out). `agent` picks which of
     the business's booking agents; the first one when it is not named.
+    `service` is the line of the price list picked: its booking fee is the
+    deposit named.
 
         {"date", "agent", "slots": [{"time": ISO, "left": n}], "deposit_cents", "currency"}
 
@@ -224,7 +232,7 @@ def get_slots(tid: str, date: str, agent: str = "") -> dict[str, Any]:
     slug = agent if agent in slugs else (slugs[0] if slugs else "")
     if not slug:
         raise HTTPException(404, "this business does not take bookings here")
-    day = day_slots(tid, slug, date)
+    day = day_slots(tid, slug, date, service_name=" ".join(service.split())[:80])
     return {
         "date": date,
         "agent": slug,

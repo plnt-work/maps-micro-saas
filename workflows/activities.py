@@ -58,7 +58,7 @@ class MicroagentResult:
 # Roles whose output holds the synthesized user-facing reply.
 _SAY_ROLES = {
     "synthesize_response", "booking-restaurant", "booking-salon",
-    "intake-clinic", "enquiry-generic",
+    "intake-clinic", "booking-appointments", "enquiry-generic",
 }
 
 
@@ -275,9 +275,10 @@ def _config_to_schedule(slug: str, config: dict[str, Any]) -> dict[str, Any]:
     if lo is not None or hi is not None:
         schedule["party_size_range"] = [int(lo or 1), int(hi or 99)]
     if not schedule.get("open_hours"):
-        # No usable restaurant config → default (covers unknown slugs too,
-        # which are treated as restaurant-style time-slot bookings).
-        return dict(_DEFAULT_SCHEDULES.get(slug) or _DEFAULT_SCHEDULES["booking-restaurant"])
+        # No hours of its own → the default's (covers unknown slugs too, which
+        # are treated as restaurant-style time-slot bookings), keeping the
+        # party sizes and turn the owner did set.
+        return {**(_DEFAULT_SCHEDULES.get(slug) or _DEFAULT_SCHEDULES["booking-restaurant"]), **schedule}
     return schedule
 
 
@@ -315,7 +316,7 @@ def _resolve_date(date_hint: str, today_iso: str) -> str:
 # restaurant seats several tables at one time; anything else sees one customer.
 _DEFAULT_PER_SLOT = {"booking-restaurant": 5}
 # Minutes between slots when the hours come from the business profile.
-_PROFILE_STEP = {"intake-clinic": 30}
+_PROFILE_STEP = {"intake-clinic": 30, "booking-appointments": 30}
 # Google numbers the week from Sunday.
 _GOOGLE_DOW = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
@@ -391,6 +392,24 @@ def booking_slugs(tenant_id: str) -> list[str]:
             if "create_booking" in ((_catalog_entry(s) or {}).get("tools") or [])]
 
 
+def agent_config(tenant_id: str, slug: str) -> dict[str, Any]:
+    """The installed agent's config.json; empty when it is not installed."""
+    from surface.admin_v2 import _agents_dir, _installed_bundles, _read_config
+
+    bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
+    return _read_config(bundle_dir) if bundle_dir is not None else {}
+
+
+def party_range(slug: str, config: dict[str, Any]) -> list[int] | None:
+    """[fewest, most] people one booking may be for, or None for an agent
+    whose times are per stylist and not per party."""
+    schedule = _config_to_schedule(slug, config)
+    if "stylists" in schedule:
+        return None
+    lo, hi = schedule.get("party_size_range") or [1, 99]
+    return [int(lo), int(hi)]
+
+
 def day_slots(
     tenant_id: str, slug: str, date_iso: str, *, party_size: int = 2, service_name: str = "",
 ) -> dict[str, Any]:
@@ -408,12 +427,10 @@ def day_slots(
     """
     from providers.house_rules import HouseRulesAdapter, slot_time
     from surface.admin import _load_meta
-    from surface.admin_v2 import _agents_dir, _installed_bundles, _read_config
     from tenancy import clock
     from workflows.bookings_store import bookings_for
 
-    bundle_dir = _installed_bundles(_agents_dir(tenant_id)).get(slug)
-    config = _read_config(bundle_dir) if bundle_dir is not None else {}
+    config = agent_config(tenant_id, slug)
     schedule = _config_to_schedule(slug, config)
     meta = _load_meta(tenant_id) or {}
     biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
@@ -430,11 +447,16 @@ def day_slots(
     schedule = {**schedule, "closed_dates": closed_dates(biz)}
     # Booking policy the merchant configured — carried to the saga at confirm.
     # A deposit is a promise to the customer ("it holds your time"), so none is
-    # named while the service has no way to take one.
+    # named while the service has no way to take one. The fee is the one the
+    # page names for the service booked; the agent's own amount only covers a
+    # booking for no service the page lists.
     from services import payments
+    from tenancy import page
 
+    fee = page.service_fee(meta, service_name) if service_name else None
+    deposit = fee * 100 if fee is not None else int(config.get("deposit_cents") or 0)
     policy = {
-        "deposit_cents": int(config.get("deposit_cents") or 0) if payments.is_enabled() else 0,
+        "deposit_cents": deposit if payments.is_enabled() else 0,
         "reminder_minutes": int(config.get("reminder_minutes") or 0),
         "confirm_customer": bool(config.get("confirm_customer", False)),
     }

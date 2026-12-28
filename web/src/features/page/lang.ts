@@ -99,9 +99,9 @@ export const WORDS = {
   },
   answerTo: { en: 'Answer "{q}" to book.', hi: 'बुक करने के लिए "{q}" का जवाब दें।', mr: 'बुक करण्यासाठी "{q}" चे उत्तर द्या.' },
   depositNote: {
-    en: "A {amount} deposit holds your time. It comes back if you cancel.",
-    hi: "{amount} की जमा राशि से आपका समय पक्का रहता है। रद्द करने पर यह वापस मिल जाती है।",
-    mr: "{amount} अनामत रकमेने तुमची वेळ राखून ठेवली जाते. रद्द केल्यास ती परत मिळते.",
+    en: "A {amount} booking fee, paid now, holds your time. It comes back if you cancel.",
+    hi: "अभी दिया गया {amount} बुकिंग शुल्क आपका समय पक्का रखता है। रद्द करने पर यह वापस मिल जाता है।",
+    mr: "आत्ता भरलेले {amount} बुकिंग शुल्क तुमची वेळ राखून ठेवते. रद्द केल्यास ते परत मिळते.",
   },
   noPayment: {
     en: "No payment now. Cancel any time from Your bookings.",
@@ -129,9 +129,9 @@ export const WORDS = {
   addToCalendar: { en: "Add to calendar", hi: "कैलेंडर में जोड़ें", mr: "कॅलेंडरमध्ये जोडा" },
   directions: { en: "Directions", hi: "रास्ता", mr: "रस्ता" },
   depositIntro: {
-    en: "{name} holds a time with a deposit. Pay it here to confirm; it comes back to you if you cancel.",
-    hi: "{name} समय पक्का करने के लिए जमा राशि लेता है। पुष्टि के लिए यहाँ भुगतान करें; रद्द करने पर यह वापस मिल जाती है।",
-    mr: "{name} वेळ राखून ठेवण्यासाठी अनामत रक्कम घेते. नक्की करण्यासाठी इथे भरा; रद्द केल्यास ती परत मिळते.",
+    en: "{name} holds a time with a booking fee. Pay it here to confirm; it comes back to you if you cancel.",
+    hi: "{name} समय पक्का करने के लिए बुकिंग शुल्क लेता है। पुष्टि के लिए यहाँ भुगतान करें; रद्द करने पर यह वापस मिल जाता है।",
+    mr: "{name} वेळ राखून ठेवण्यासाठी बुकिंग शुल्क घेते. नक्की करण्यासाठी इथे भरा; रद्द केल्यास ते परत मिळते.",
   },
   // ── the email step ──
   whereToSend: {
@@ -264,6 +264,54 @@ export const WORDS = {
     mr: "पैसे तिथेच द्या. Your bookings मधून रद्द करू शकता.",
   },
   speakInstead: { en: "Say it instead of typing", hi: "लिखने के बजाय बोलें", mr: "लिहिण्याऐवजी बोला" },
+  people: { en: "People", hi: "लोग", mr: "व्यक्ती" },
+  peopleCount: { en: "{n} people", hi: "{n} लोग", mr: "{n} व्यक्ती" },
+  onePerson: { en: "1 person", hi: "1 व्यक्ति", mr: "1 व्यक्ती" },
+  fewerPeople: { en: "One fewer", hi: "एक कम", mr: "एक कमी" },
+  morePeople: { en: "One more", hi: "एक और", mr: "आणखी एक" },
+  wholeMonth: { en: "Show the whole month", hi: "पूरा महीना दिखाएँ", mr: "पूर्ण महिना दाखवा" },
+  oneWeek: { en: "Show one week", hi: "एक हफ़्ता दिखाएँ", mr: "एक आठवडा दाखवा" },
+  calBack: { en: "Earlier dates", hi: "पहले की तारीखें", mr: "आधीच्या तारखा" },
+  calOn: { en: "Later dates", hi: "बाद की तारीखें", mr: "नंतरच्या तारखा" },
+  morning: { en: "Morning", hi: "सुबह", mr: "सकाळ" },
+  afternoon: { en: "Afternoon", hi: "दोपहर", mr: "दुपार" },
+  evening: { en: "Evening", hi: "शाम", mr: "संध्याकाळ" },
+  continueWord: { en: "Continue", hi: "आगे बढ़ें", mr: "पुढे जा" },
+  askName: { en: "What name should the booking be under?", hi: "बुकिंग किस नाम से करें?", mr: "बुकिंग कोणत्या नावाने करायचे?" },
+  askPhone: {
+    en: "Your phone number? Only {name} sees it, to reach you about this visit.",
+    hi: "आपका फ़ोन नंबर? इसे सिर्फ़ {name} देखेगा, इस विज़िट के बारे में बात करने के लिए।",
+    mr: "तुमचा फोन नंबर? तो फक्त {name} ला दिसेल, या भेटीबद्दल संपर्क साधण्यासाठी.",
+  },
+  phoneShort: {
+    en: "That number looks short. Send it with all the digits.",
+    hi: "यह नंबर अधूरा लग रहा है। पूरे अंकों के साथ भेजें।",
+    mr: "हा नंबर अपूर्ण वाटतो. सर्व अंकांसह पाठवा.",
+  },
+  bookingForMe: { en: "Booking for {name}, {phone}.", hi: "{name}, {phone} के लिए बुकिंग।", mr: "{name}, {phone} यांच्यासाठी बुकिंग." },
+  someoneElse: { en: "Someone else", hi: "किसी और के लिए", mr: "दुसऱ्या कोणासाठी" },
+  skipWord: { en: "Skip", hi: "छोड़ें", mr: "वगळा" },
+  skipped: { en: "Skipped", hi: "छोड़ दिया", mr: "वगळले" },
+  typeAnswer: { en: "Type your answer", hi: "अपना जवाब लिखें", mr: "तुमचे उत्तर लिहा" },
+  changeAnswer: { en: "Change this answer", hi: "यह जवाब बदलें", mr: "हे उत्तर बदला" },
+  allSet: {
+    en: "That is all {name} needs. Tap Book to send it.",
+    hi: "{name} को बस इतना ही चाहिए। भेजने के लिए बुक दबाएँ।",
+    mr: "{name} ला एवढेच हवे. पाठवण्यासाठी बुक दाबा.",
+  },
+  timeGone: {
+    en: "Someone just took that time. Pick another one.",
+    hi: "वह समय अभी किसी और ने ले लिया। दूसरा चुनें।",
+    mr: "ती वेळ नुकतीच दुसऱ्याने घेतली. दुसरी निवडा.",
+  },
+  pickAnotherTime: { en: "Pick another time", hi: "दूसरा समय चुनें", mr: "दुसरी वेळ निवडा" },
+  feeShort: { en: "{amount} to book", hi: "बुक करने के {amount}", mr: "बुक करण्यासाठी {amount}" },
+  sampleShop: { en: "Sample", hi: "नमूना", mr: "नमुना" },
+  sampleNote: {
+    en: "A sample shop for trying plnt. Bookings here reach nobody real.",
+    hi: "plnt आज़माने के लिए एक नमूना दुकान। यहाँ की बुकिंग किसी असली दुकान तक नहीं जाती।",
+    mr: "plnt वापरून पाहण्यासाठी एक नमुना दुकान. इथली बुकिंग कोणत्याही खऱ्या दुकानाकडे जात नाही.",
+  },
   listening: { en: "Listening. Speak in any language.", hi: "सुन रहे हैं। किसी भी भाषा में बोलें।", mr: "ऐकत आहोत. कोणत्याही भाषेत बोला." },
   bookedWord: { en: "Booked", hi: "बुक हो गया", mr: "बुक झाले" },
   yourVisit: { en: "Your visit", hi: "आपकी विज़िट", mr: "तुमची भेट" },
@@ -323,13 +371,13 @@ export const WORDS = {
     hi: "अभी कोई बुकिंग नहीं। नक्शे पर बुक की गई दुकानें यहाँ दिखेंगी।",
     mr: "अजून बुकिंग नाही. नकाशावर बुक केलेली दुकाने इथे दिसतील.",
   },
-  depositPaid: { en: "Deposit paid", hi: "जमा राशि दी गई", mr: "अनामत रक्कम भरली" },
-  depositUnpaid: { en: "Deposit not paid", hi: "जमा राशि नहीं दी", mr: "अनामत रक्कम भरली नाही" },
-  // ── a deposit ──
+  depositPaid: { en: "Booking fee paid", hi: "बुकिंग शुल्क दिया गया", mr: "बुकिंग शुल्क भरले" },
+  depositUnpaid: { en: "Booking fee not paid", hi: "बुकिंग शुल्क नहीं दिया", mr: "बुकिंग शुल्क भरले नाही" },
+  // ── a booking fee ──
   depositOff: {
-    en: "Paying a deposit does not work right now. Nothing was paid.",
-    hi: "अभी जमा राशि नहीं दी जा सकती। कोई भुगतान नहीं हुआ।",
-    mr: "आत्ता अनामत रक्कम भरता येत नाही. काहीही भरले गेले नाही.",
+    en: "Paying a booking fee does not work right now. Nothing was paid.",
+    hi: "अभी बुकिंग शुल्क नहीं दिया जा सकता। कोई भुगतान नहीं हुआ।",
+    mr: "आत्ता बुकिंग शुल्क भरता येत नाही. काहीही भरले गेले नाही.",
   },
   payAmount: { en: "Pay {amount}", hi: "{amount} भरें", mr: "{amount} भरा" },
   paying: { en: "Paying", hi: "भुगतान हो रहा है", mr: "पैसे भरत आहे" },
@@ -399,6 +447,10 @@ const REFUSALS: Record<string, Record<"hi" | "mr", string>> = {
     mr: "हा व्यवसाय सध्या इथे बुकिंग घेत नाही",
   },
   "pick a time first": { hi: "पहले समय चुनें", mr: "आधी वेळ निवडा" },
+  "say how many people the booking is for": {
+    hi: "बताएँ कि बुकिंग कितने लोगों के लिए है",
+    mr: "बुकिंग किती व्यक्तींसाठी आहे ते सांगा",
+  },
 };
 
 export function refusal(lang: Lang, reason: string): string {
@@ -421,6 +473,9 @@ export const weekday = (lang: Lang, d: Date) => fmt(lang, { weekday: "long" }).f
 
 /** "Fri" */
 export const weekdayShort = (lang: Lang, d: Date) => fmt(lang, { weekday: "short" }).format(d);
+
+/** "December 2026" */
+export const monthYear = (lang: Lang, d: Date) => fmt(lang, { month: "long", year: "numeric" }).format(d);
 
 /** "12 Dec" */
 export function dayMonth(lang: Lang, d: Date): string {

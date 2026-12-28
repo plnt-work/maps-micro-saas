@@ -32,10 +32,10 @@ export function useStorefront(tenantId: string | null) {
  * every booking anyone makes, so the times are fetched each time a screen or
  * a day is opened.
  */
-export function useSlots(tenantId: string, agent: string | undefined, date: string) {
+export function useSlots(tenantId: string, agent: string | undefined, date: string, service = "") {
   return useQuery<DaySlots>({
-    queryKey: ["slots", tenantId, agent ?? "", date],
-    queryFn: ({ signal }) => getSlots(tenantId, date, agent, signal),
+    queryKey: ["slots", tenantId, agent ?? "", date, service],
+    queryFn: ({ signal }) => getSlots(tenantId, date, agent, signal, service),
     staleTime: 0,
     gcTime: 0,
     retry: 1,

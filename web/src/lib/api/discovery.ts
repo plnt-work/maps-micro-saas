@@ -17,6 +17,8 @@ export interface AreaBusiness {
   category: string;
   /** A real place nobody has claimed yet: no Book button, a claim line. */
   listing?: boolean;
+  /** A made up shop for trying plnt. */
+  sample?: boolean;
   /** restaurant, clinic, salon, gym, shop, or empty. */
   kind?: string;
   /** The name in the shop's own script, as on its page. */

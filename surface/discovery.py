@@ -52,6 +52,7 @@ def _card(tid: str, meta: dict[str, Any], listing: bool) -> dict[str, Any]:
         "hours": profile.get("hours"),
         "phone": str(profile.get("phone") or ""),
         "books": bool(slugs and book is not None),
+        "sample": bool(meta.get("sample")),
         "book_label": str((book or {}).get("label") or ""),
         "whatsapp": str((whatsapp or {}).get("number") or ""),
         "free": free,

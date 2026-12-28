@@ -413,7 +413,7 @@ function Row({ b, far, lang, onPick }: { b: AreaBusiness; far: string; lang: Lan
         <span className="t-head" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
         <span className="meta">
           {b.rating != null && <span className="star">{b.rating.toFixed(1)}<Ico name="star" size={12} fill /></span>}
-          <span>{[kindWords(b), far].filter(Boolean).join(", ")}</span>
+          <span>{[b.sample && say(lang, "sampleShop"), kindWords(b), far].filter(Boolean).join(", ")}</span>
         </span>
         {free ? (
           <span className="free-t" style={{ fontSize: 15, lineHeight: "20px" }}>{free}</span>

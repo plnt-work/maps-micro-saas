@@ -391,3 +391,70 @@ def test_the_chat_takes_today_from_the_business_clock(home):
     assert clock.offset_minutes(TID) == 330
     _set_business(tz="Asia/Kathmandu")
     assert clock.offset_minutes(TID) == 345
+
+
+def test_the_booking_fee_is_the_one_the_page_names_for_the_service(home, monkeypatch):
+    """One amount on the booking agent was charged for every booking, whatever
+    was booked. The fee now sits on each line of the price list."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.storefront import router
+    from tenancy import page
+    from workflows.activities import day_slots
+
+    _install("booking-restaurant", {"open_hours": {"mon": [["12:00", "14:00"]]}, "turn_minutes": 60,
+                                    "deposit_cents": 20000})
+    _save_meta(TID, page.apply_ops(_load_meta(TID), [{"op": "add_section", "type": "services", "data": {
+        "items": [{"name": "Table for two", "fee": "₹300"}, {"name": "Bar seat", "price": "₹500"}]}}], 0))
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_for_this_test")
+
+    def fee(service: str) -> int:
+        return day_slots(TID, "booking-restaurant", DAY, service_name=service)["deposit_cents"]
+
+    assert fee("Table for two") == 30000
+    assert fee("  table FOR two ") == 30000
+    assert fee("Bar seat") == 0           # a line with no fee costs nothing to book
+    assert fee("") == 20000               # no line picked: the agent's own amount
+    assert fee("Birthday cake") == 20000  # a line the page does not list, the same
+
+    app = FastAPI()
+    app.include_router(router)
+    r = TestClient(app).get(f"/v1/tenants/{TID}/slots", params={"date": DAY, "service": "Table for two"})
+    assert r.status_code == 200 and r.json()["deposit_cents"] == 30000, r.text
+
+
+def test_the_party_sizes_an_owner_sets_hold_without_hours_of_their_own(home):
+    """A restaurant that left its hours to the business profile had its
+    party sizes thrown away with them: one to eight, whatever it said."""
+    from channels.web_ws import _booking_request
+    from workflows.activities import day_slots, party_range
+
+    _install("booking-restaurant", {"party_min": 2, "party_max": 12})
+    assert party_range("booking-restaurant", {"party_min": 2, "party_max": 12}) == [2, 12]
+    assert day_slots(TID, "booking-restaurant", DAY, party_size=10)["left"]   # within 2 to 12
+    req, problem = _booking_request(TID, {"slot": T10, "phone": "9876543210", "agent": "booking-restaurant",
+                                          "party_size": 10})
+    assert problem == "" and req["party_size"] == 10
+    assert _booking_request(TID, {"slot": T10, "phone": "9876543210", "agent": "booking-restaurant",
+                                  "party_size": 1})[1] == "this place takes bookings for 2 to 12 people"
+
+
+@pytest.mark.asyncio
+async def test_a_business_of_a_kind_it_typed_itself_books_by_appointment(home):
+    """A tailor or a tuition class could name its own kind, and then no agent
+    could take its bookings: the three were for tables, salons and clinics."""
+    from surface.admin import _load_meta, _save_meta
+    from workflows.activities import booking_slugs, day_slots
+    from workflows.session import _booking_agent
+
+    meta = _load_meta(TID)
+    meta["business"]["category"] = "Tailor"
+    _save_meta(TID, meta)
+    _install("booking-appointments", {"turn_minutes": 30, "capacity_per_slot": 1})
+    _install("enquiry-generic")
+
+    assert booking_slugs(TID) == ["booking-appointments"]
+    assert _booking_agent(["enquiry-generic", "booking-appointments"]) == "booking-appointments"
+    # Inside the business's own hours (Monday 10 to 1 and 5 to 8), every half hour.
+    times = [t[11:16] for t in day_slots(TID, "booking-appointments", DAY)["left"]]
+    assert times[:3] == ["10:00", "10:30", "11:00"] and "12:30" in times and "13:00" not in times
+    assert [s[11:16] if isinstance(s, str) else s for s in (await _offered("booking-appointments"))][:1] == ["10:00"]

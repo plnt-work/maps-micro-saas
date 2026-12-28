@@ -26,6 +26,10 @@ export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => vo
   const [manualName, setManualName] = useState("");
   const [manualAddress, setManualAddress] = useState("");
   const [kind, setKind] = useState("");
+  // Typing its own kind, for a business none of the listed ones fits.
+  const [own, setOwn] = useState(false);
+  const [ownKind, setOwnKind] = useState("");
+  const picked = (own ? ownKind : kind).trim();
 
   const claimCandidate = (c: Candidate) => {
     claim.mutate(
@@ -35,10 +39,10 @@ export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => vo
   };
   const claimManual = () => {
     const name = manualName.trim();
-    if (!name || !kind) return;
+    if (!name || !picked) return;
     const address = manualAddress.trim();
     const place_id = manualPlaceId(name);
-    claim.mutate({ place_id, name, address }, { onSuccess: (d) => onClaimed({ place_id, name, address, category: kind, suggestedSlug: d.slug }) });
+    claim.mutate({ place_id, name, address }, { onSuccess: (d) => onClaimed({ place_id, name, address, category: picked, suggestedSlug: d.slug }) });
   };
 
   const searching = searchQ.isFetching;
@@ -88,11 +92,19 @@ export function ClaimStep({ onClaimed }: { onClaimed: (b: ClaimedBusiness) => vo
             <span className="t-foot" style={{ padding: "0 4px", color: "var(--ink)", fontWeight: 600 }}>What kind of business</span>
             <div className="pills" role="radiogroup" aria-label="What kind of business">
               {KINDS.map((k) => (
-                <button key={k} className={k === kind ? "pill on" : "pill"} type="button" role="radio" aria-checked={k === kind} onClick={() => setKind(k)}>{k}</button>
+                <button key={k} className={!own && k === kind ? "pill on" : "pill"} type="button" role="radio" aria-checked={!own && k === kind}
+                  onClick={() => { setKind(k); setOwn(false); }}>{k}</button>
               ))}
+              <button className={own ? "pill on" : "pill"} type="button" role="radio" aria-checked={own} onClick={() => setOwn(true)}>Something else</button>
             </div>
+            {own && (
+              <Field label="Your kind of business">
+                <input className="line-in" value={ownKind} onChange={(e) => setOwnKind(e.target.value)} maxLength={40} autoFocus
+                  placeholder="Tailor, tuition class, yoga studio" />
+              </Field>
+            )}
           </div>
-          <Next busy={claim.isPending} disabled={!manualName.trim() || !kind} onNext={claimManual} />
+          <Next busy={claim.isPending} disabled={!manualName.trim() || !picked} onNext={claimManual} />
         </div>
       )}
       {claim.isError && <Refused>{errText(claim.error)}</Refused>}

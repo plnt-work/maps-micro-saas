@@ -66,12 +66,14 @@ SECTION_TYPES: dict[str, dict[str, Any]] = {
     "services": {
         "name": "Price list",
         "title": "Services",
-        "purpose": "What you offer. Each line can carry a short note and a price.",
+        "purpose": "What you offer. Each line can carry a short note, a price, and a booking "
+                   "fee in rupees that a customer pays online to book it.",
         "fields": {"items": {"type": "list", "label": "Lines", "each": "line", "add": "Add a line",
                              "max": 40, "item": {
             "name": {"type": "text", "label": "Name", "max": 80, "required": True},
             "note": {"type": "text", "label": "Note", "max": 120},
             "price": {"type": "text", "label": "Price", "max": 20},
+            "fee": {"type": "amount", "label": "Booking fee", "max": 12},
         }}},
     },
     "photos": {
@@ -304,6 +306,23 @@ def _clean_phone(v: Any, spec: dict[str, Any], where: str) -> str:
     return digits
 
 
+_FEE_MAX = 100_000  # rupees
+
+
+def _clean_amount(v: Any, spec: dict[str, Any], where: str) -> str:
+    """Whole rupees as digits ("1200"), "" for none. "₹1,200" and "Rs 200"
+    are what owners type."""
+    if isinstance(v, int) and not isinstance(v, bool):
+        v = str(v)
+    text = re.sub(r"[\s,]", "", _clean_text(v, spec, where))
+    text = re.sub(r"(?i)^(₹|rs\.?|inr)", "", text)
+    if not text or re.fullmatch(r"0+", text):
+        return ""
+    if not re.fullmatch(r"\d+", text) or int(text) > _FEE_MAX:
+        raise PageError(f"{where} must be an amount in rupees, for example 200")
+    return str(int(text))
+
+
 def _clean_bool(v: Any, spec: dict[str, Any], where: str) -> bool:
     if v is None:
         return False
@@ -324,7 +343,7 @@ def _clean_list(v: Any, spec: dict[str, Any], where: str) -> list[dict[str, Any]
 
 _CLEAN: dict[str, Callable[[Any, dict[str, Any], str], Any]] = {
     "text": _clean_text, "longtext": _clean_text, "url": _clean_url,
-    "phone": _clean_phone, "boolean": _clean_bool, "list": _clean_list,
+    "phone": _clean_phone, "boolean": _clean_bool, "list": _clean_list, "amount": _clean_amount,
 }
 
 
@@ -583,6 +602,19 @@ def booking_phone(v: Any) -> str:
     if not re.fullmatch(r"\+?\d{8,15}", digits):
         raise PageError("Please give a phone number the business can reach you on")
     return digits
+
+
+def service_fee(meta: dict[str, Any], name: str) -> int | None:
+    """The booking fee in rupees the page names for a service (0: none), or
+    None when the page lists no service by that name."""
+    want = " ".join(str(name or "").split()).lower()
+    for s in public(meta)["sections"]:
+        if s["type"] != "services":
+            continue
+        for item in s["data"].get("items") or []:
+            if " ".join(str(item.get("name") or "").split()).lower() == want:
+                return int(item.get("fee") or 0)
+    return None
 
 
 def booking_notes(meta: dict[str, Any], service: Any = "", answers: Any = None) -> str:

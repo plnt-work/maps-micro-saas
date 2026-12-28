@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { openLine, openParts, weekRows } from "./hours.ts";
-import { actionBlocked, sectionEmpty } from "./rules.ts";
+import { actionBlocked, closedOn, partOf, phoneOk, sectionEmpty } from "./rules.ts";
 import type { PageAction } from "./types.ts";
 
 const day = (d: number, h: number, m = 0) => ({ day: d, hour: h, minute: m });
@@ -104,4 +104,28 @@ test("the card's open line: the word in its colour, then the rest", () => {
   assert.deepEqual(openParts(clinic, at(7, 14)), { open: false, word: "Closed.", rest: "Opens at 5 PM" });
   assert.deepEqual(openParts(clinic, at(7, 21)), { open: false, word: "Closed.", rest: "Opens Tue at 10 AM" });
   assert.equal(openParts({ periods: [] }, at(7, 12)), null);
+});
+
+// ── booking ──
+
+test("a closed day is one the weekly hours skip, or a day off", () => {
+  const shop = { name: "Sanjeevani", hours: clinic, closed_dates: ["2026-12-09"] } as never;
+  assert.equal(closedOn(shop, at(13, 12)), true);    // a Sunday, which Google numbers 0
+  assert.equal(closedOn(shop, at(7, 12)), false);    // a Monday
+  assert.equal(closedOn(shop, at(9, 12)), true);     // a Wednesday the owner took off
+  assert.equal(closedOn({ name: "No hours" } as never, at(13, 12)), false);
+  // Open all day every day: one period with no close.
+  assert.equal(closedOn({ name: "24h", hours: { periods: [{ open: day(0, 0) }] } } as never, at(13, 12)), false);
+});
+
+test("times fall in morning, afternoon or evening at noon and five", () => {
+  assert.equal(partOf("2026-12-07T11:59:00"), "morning");
+  assert.equal(partOf("2026-12-07T12:00:00"), "afternoon");
+  assert.equal(partOf("2026-12-07T16:59:00"), "afternoon");
+  assert.equal(partOf("2026-12-07T17:00:00"), "evening");
+});
+
+test("the chat takes the phone numbers the server takes, and no others", () => {
+  for (const ok of ["+91 98765-43210", "(020) 2543 1234", "2543 1234", "9876543210", "98220 12345", "+12025550123"]) assert.equal(phoneOk(ok), true, ok);
+  for (const no of ["", "call me", "12345", "9".repeat(16), "98765x43210", "+91"]) assert.equal(phoneOk(no), false, no);
 });

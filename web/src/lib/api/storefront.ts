@@ -56,6 +56,8 @@ export interface StorefrontBusiness {
   /** A real place nobody has claimed yet: its page offers the claim, and has
    *  no booking or chat. */
   listing?: boolean;
+  /** A made up shop for trying plnt. */
+  sample?: boolean;
 }
 
 /** An installed + enabled agent for this tenant. `slug` is the routing key
@@ -70,6 +72,8 @@ export interface StorefrontAgent {
   allow_guest?: boolean;
   /** It can take a booking. The page's Book button needs one such agent. */
   books?: boolean;
+  /** [fewest, most] people one booking may be for; null where times are per stylist. */
+  party?: [number, number] | null;
 }
 
 export interface StorefrontResponse {
@@ -125,7 +129,7 @@ export interface DaySlots {
   /** The booking agent these times belong to. */
   agent: string;
   slots: DaySlot[];
-  /** Deposit this business asks to hold a booking, in minor units; 0 for none. */
+  /** The booking fee for the service asked about (or the agent's own), in minor units; 0 for none. */
   deposit_cents: number;
   currency: string;
 }
@@ -137,9 +141,11 @@ export async function getSlots(
   date: string,
   agent?: string,
   signal?: AbortSignal,
+  service?: string,
 ): Promise<DaySlots> {
   const q = new URLSearchParams({ date });
   if (agent) q.set("agent", agent);
+  if (service) q.set("service", service);
   const r = await fetch(`/v1/tenants/${encodeURIComponent(tenantId)}/slots?${q.toString()}`, {
     signal,
     headers: { Accept: "application/json" },

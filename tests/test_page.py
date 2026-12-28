@@ -89,7 +89,7 @@ def test_changes_reach_the_customer(c):
     assert [s["type"] for s in page["sections"]] == ["services", "hours", "questions"]
     assert page["sections"][0]["title"] == "Treatments"
     assert page["sections"][0]["data"]["items"][0] == {
-        "name": "Acupressure session", "note": "45 minutes", "price": "₹400"}
+        "name": "Acupressure session", "note": "45 minutes", "price": "₹400", "fee": ""}
     owner = _page(c)
     assert [(s["type"], s["on"]) for s in owner["sections"]] == [
         ("services", True), ("hours", True), ("photos", False), ("questions", True)]
@@ -264,3 +264,17 @@ def test_about_can_name_the_person_who_greets_people(c):
     assert r.status_code == 200, r.text
     [about] = [s for s in _public(c)["sections"] if s["type"] == "text"]
     assert about["data"] == {"name": "Dr. Asha Kulkarni", "line": "Family doctor since 2009", "body": "Namaste."}
+
+
+def test_a_booking_fee_is_whole_rupees_however_it_is_typed():
+    """A fee is charged, so "₹1,200" has to mean 1200 and "12.50" or "two
+    hundred" must be refused, not stored as text nobody can charge."""
+    from tenancy.page import PageError, _clean_amount
+
+    spec = {"type": "amount", "label": "Booking fee", "max": 12}
+    for typed, kept in (("₹1,200", "1200"), ("Rs 200", "200"), ("rs.50", "50"), ("INR 75", "75"),
+                        (" 300 ", "300"), (250, "250"), ("0", ""), ("", ""), (None, ""), ("007", "7")):
+        assert _clean_amount(typed, spec, "Booking fee") == kept, typed
+    for wrong in ("12.50", "two hundred", "-200", "200000", True):
+        with pytest.raises(PageError):
+            _clean_amount(wrong, spec, "Booking fee")
