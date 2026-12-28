@@ -116,7 +116,11 @@ SECTION_TYPES: dict[str, dict[str, Any]] = {
         "name": "Text",
         "title": "About",
         "purpose": "A few lines in your own words.",
-        "fields": {"body": {"type": "longtext", "label": "Text", "max": 1200, "required": True}},
+        "fields": {
+            "name": {"type": "text", "label": "Who you are, if a person greets people here", "max": 60},
+            "line": {"type": "text", "label": "Line under the name", "max": 80},
+            "body": {"type": "longtext", "label": "Text", "max": 1200, "required": True},
+        },
     },
 }
 
@@ -131,6 +135,8 @@ ACTION_TYPES: dict[str, dict[str, Any]] = {
         "fields": {"questions": {"type": "list", "label": "Questions before booking", "each": "question",
                                  "add": "Add a question", "max": 6, "item": {
             "label": {"type": "text", "label": "Question", "max": 60, "required": True},
+            "choices": {"type": "text", "label": "Answers to tap, with commas between",
+                        "max": 160},
             "required": {"type": "boolean", "label": "Must be answered",
                          "on": "Required", "off": "Optional"},
         }}},
@@ -418,11 +424,19 @@ def _add_section(meta: dict[str, Any], page: dict[str, Any], op: dict[str, Any])
 
 
 def _update_section(meta: dict[str, Any], page: dict[str, Any], op: dict[str, Any]) -> None:
+    """A field the change leaves out, or gives as nothing, stays as it is: a
+    change to one field must not empty the others (the questions most of all,
+    which the chat answers from)."""
     section = _section(page, op.get("id"))
     if "title" in op:
         section["title"] = _title(op["title"])
     if "data" in op:
-        _set_data(meta, section, op["data"])
+        data = op["data"]
+        if isinstance(data, dict):
+            kind = SECTION_TYPES[section["type"]]
+            now = {"items": meta.get(kind["store"]) or []} if kind.get("store") else dict(section.get("data") or {})
+            data = {**now, **{k: v for k, v in data.items() if v is not None}}
+        _set_data(meta, section, data)
 
 
 def _move_section(meta: dict[str, Any], page: dict[str, Any], op: dict[str, Any]) -> None:
@@ -519,8 +533,9 @@ def _describe(page: dict[str, Any], op: dict[str, Any]) -> str:
         parts = []
         if "title" in op and op["title"] != title:
             parts.append(f"rename to {op['title']}")
-        if "data" in op:
-            items = (op["data"] or {}).get("items")
+        given = {k: v for k, v in (op.get("data") or {}).items() if v is not None} if isinstance(op.get("data"), dict) else {}
+        if given:
+            items = given.get("items")
             each = SECTION_TYPES[section["type"]]["fields"].get("items", {}).get("each", "row")
             parts.append(f"now {_count(len(items), each)}" if isinstance(items, list) else "new text")
         return f"{title}: {', '.join(parts) or 'no change'}"

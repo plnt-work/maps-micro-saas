@@ -211,7 +211,7 @@ def test_buttons_are_cleaned_and_kept_in_order(c):
     assert _public(c)["actions"] == [
         {"type": "whatsapp", "label": "Order on WhatsApp", "number": "919876543210"},
         {"type": "book", "label": "Book an appointment", "questions": [
-            {"label": "Age", "required": True}, {"label": "First visit?", "required": False}]},
+            {"label": "Age", "choices": "", "required": True}, {"label": "First visit?", "choices": "", "required": False}]},
         {"type": "link", "label": "Menu", "url": "https://example.com/menu"},
         {"type": "call", "label": "Call"},
     ]
@@ -242,3 +242,25 @@ def test_the_registry_describes_every_kind_the_page_accepts(c):
                 assert spec["each"] and spec["add"] and spec["max"]
             for item in spec.get("item", {}).values():
                 assert item["type"] in page._CLEAN
+
+
+def test_a_question_keeps_the_answers_to_tap(c):
+    """The booking screen shows a question's answers as buttons ("Under 12",
+    "12 to 40"). Lost on save, the customer would have to type an age the
+    clinic wanted as one of four."""
+    r = _ops(c, [{"op": "set_actions", "actions": [{"type": "book", "questions": [
+        {"label": "How old is the patient?", "choices": " Under 12, 12 to 40 ,40 to 60, Over 60 ", "required": True},
+    ]}]}])
+    assert r.status_code == 200, r.text
+    [q] = _public(c)["actions"][0]["questions"]
+    assert q["choices"] == "Under 12, 12 to 40 ,40 to 60, Over 60"
+
+
+def test_about_can_name_the_person_who_greets_people(c):
+    """The page's person card ("Dr. Asha Kulkarni, Family doctor since 2009")
+    comes from the About section's name and line."""
+    r = _ops(c, [{"op": "add_section", "type": "text", "data": {
+        "name": "Dr. Asha Kulkarni", "line": "Family doctor since 2009", "body": "Namaste."}}])
+    assert r.status_code == 200, r.text
+    [about] = [s for s in _public(c)["sections"] if s["type"] == "text"]
+    assert about["data"] == {"name": "Dr. Asha Kulkarni", "line": "Family doctor since 2009", "body": "Namaste."}
