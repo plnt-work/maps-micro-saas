@@ -36,3 +36,6 @@ export const phoneWords = (p: string) => (/^\+91\d{10}$/.test(p) ? `+91 ${p.slic
 /** A laptop: the owner's screens get the sidebar and the wide layouts. */
 export const useDesk = () => useMedia("(min-width: 1024px)");
 
+
+/** "4 people" for a booking for more than one person; "" otherwise. */
+export const partyWords = (b: { party_size?: number | null }) => ((b.party_size ?? 0) > 1 ? `${b.party_size} people` : "");

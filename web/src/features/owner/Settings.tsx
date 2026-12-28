@@ -6,10 +6,15 @@
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 
 import { RefusedError, type Business } from "@/lib/api/admin-v2";
+import { PageApiError } from "@/lib/api/page";
+import { paymentsOn } from "@/lib/api/payments";
 import { useBusiness, usePatchBusiness, usePeople, useSetPeople, useSetPublished } from "@/lib/queries/admin";
+import { usePage, usePageOps } from "@/lib/queries/page";
+import type { ServiceItem } from "@/features/page/types";
 import { pageLink, pageLinkWords } from "@/lib/tenant";
 import { dayLong } from "@/features/page/lang";
 import { Ico } from "@/features/map/icons";
@@ -41,6 +46,7 @@ export default function Settings() {
           <div className={desk ? "s7" : ""} style={col}>
             <Hours key={`h:${JSON.stringify(biz.open_hours ?? {})}`} tenantId={tenantId} biz={biz} />
             <DaysOff tenantId={tenantId} biz={biz} />
+            <Fees tenantId={tenantId} />
             <Place key={`p:${biz.lat},${biz.lng}`} tenantId={tenantId} biz={biz} />
             <People tenantId={tenantId} />
           </div>
@@ -91,6 +97,51 @@ function Details({ tenantId, biz, keep }: { tenantId: string; biz: Business; kee
         {patch.isSuccess && !changed.length && <span className="d-mut">Saved</span>}
       </div>
       {patch.isError && <p className="alert" role="alert">{said(patch.error)}</p>}
+    </section>
+  );
+}
+
+/** A booking fee on each line of the price list: what a customer pays online
+ *  to book it, back if they cancel. Empty is none. */
+function Fees({ tenantId }: { tenantId: string }) {
+  const page = usePage(tenantId);
+  const save = usePageOps(tenantId);
+  const on = useQuery({ queryKey: ["payments-on"], queryFn: paymentsOn, staleTime: 300_000 }).data;
+  const lists = (page.data?.page.sections ?? []).flatMap((s) => (s.type === "services" ? [{ id: s.id, items: s.data.items }] : []));
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const key = (id: string, i: number) => `${id}:${i}`;
+  const fee = (id: string, i: number, it: ServiceItem) => draft[key(id, i)] ?? it.fee ?? "";
+  const changed = lists.filter((l) => l.items.some((it, i) => fee(l.id, i, it).trim() !== (it.fee ?? "")));
+  const send = () => save.mutate(changed.map((l) => ({
+    op: "update_section" as const, id: l.id,
+    data: { items: l.items.map((it, i) => ({ ...it, fee: fee(l.id, i, it).trim() })) },
+  })), { onSuccess: () => setDraft({}) });
+  return (
+    <section className="d-card d-pad" aria-labelledby="h-fees">
+      <div className="d-hd"><p><span className="d-title" id="h-fees">Booking fees</span><span className="d-mut">Paid online to book, given back if they cancel. Leave empty for none</span></p></div>
+      {on === false && <p className="d-mut">Online payment is not set up on this server yet, so nobody is charged a fee for now.</p>}
+      {page.isSuccess && lists.every((l) => l.items.length === 0) && (
+        <p className="d-mut">A fee goes on each service you list. <Link className="d-link" to={`/your-page?tenant=${encodeURIComponent(tenantId)}`}>Add your services</Link></p>
+      )}
+      {lists.map((l) => l.items.map((it, i) => (
+        <label key={key(l.id, i)} className="d-row" style={{ gap: 10 }}>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: "block", fontWeight: 600 }}>{it.name}</span>
+            {it.price && <span className="d-mut">{it.price}</span>}
+          </span>
+          <span className="d-mut" aria-hidden>₹</span>
+          <input className="d-in" inputMode="numeric" value={fee(l.id, i, it)} placeholder="None" aria-label={`Booking fee for ${it.name}, in rupees`}
+            onChange={(e) => setDraft({ ...draft, [key(l.id, i)]: e.target.value })} style={{ width: 96 }} />
+        </label>
+      )))}
+      {lists.some((l) => l.items.length > 0) && (
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <button className="d-btn primary" type="button" disabled={!changed.length || save.isPending} onClick={send}>{save.isPending ? "Saving" : "Save fees"}</button>
+          {changed.length > 0 && <button className="d-btn" type="button" onClick={() => setDraft({})}>Discard</button>}
+          {save.isSuccess && !changed.length && <span className="d-mut">Saved</span>}
+        </div>
+      )}
+      {save.isError && <p className="alert" role="alert">{save.error instanceof PageApiError ? save.error.message : "That did not save. Try again."}</p>}
     </section>
   );
 }

@@ -99,9 +99,9 @@ export const WORDS = {
   },
   answerTo: { en: 'Answer "{q}" to book.', hi: 'बुक करने के लिए "{q}" का जवाब दें।', mr: 'बुक करण्यासाठी "{q}" चे उत्तर द्या.' },
   depositNote: {
-    en: "A {amount} deposit holds your time. It comes back if you cancel.",
-    hi: "{amount} की जमा राशि से आपका समय पक्का रहता है। रद्द करने पर यह वापस मिल जाती है।",
-    mr: "{amount} अनामत रकमेने तुमची वेळ राखून ठेवली जाते. रद्द केल्यास ती परत मिळते.",
+    en: "A {amount} booking fee, paid now, holds your time. It comes back if you cancel.",
+    hi: "अभी दिया गया {amount} बुकिंग शुल्क आपका समय पक्का रखता है। रद्द करने पर यह वापस मिल जाता है।",
+    mr: "आत्ता भरलेले {amount} बुकिंग शुल्क तुमची वेळ राखून ठेवते. रद्द केल्यास ते परत मिळते.",
   },
   noPayment: {
     en: "No payment now. Cancel any time from Your bookings.",
@@ -129,9 +129,9 @@ export const WORDS = {
   addToCalendar: { en: "Add to calendar", hi: "कैलेंडर में जोड़ें", mr: "कॅलेंडरमध्ये जोडा" },
   directions: { en: "Directions", hi: "रास्ता", mr: "रस्ता" },
   depositIntro: {
-    en: "{name} holds a time with a deposit. Pay it here to confirm; it comes back to you if you cancel.",
-    hi: "{name} समय पक्का करने के लिए जमा राशि लेता है। पुष्टि के लिए यहाँ भुगतान करें; रद्द करने पर यह वापस मिल जाती है।",
-    mr: "{name} वेळ राखून ठेवण्यासाठी अनामत रक्कम घेते. नक्की करण्यासाठी इथे भरा; रद्द केल्यास ती परत मिळते.",
+    en: "{name} holds a time with a booking fee. Pay it here to confirm; it comes back to you if you cancel.",
+    hi: "{name} समय पक्का करने के लिए बुकिंग शुल्क लेता है। पुष्टि के लिए यहाँ भुगतान करें; रद्द करने पर यह वापस मिल जाता है।",
+    mr: "{name} वेळ राखून ठेवण्यासाठी बुकिंग शुल्क घेते. नक्की करण्यासाठी इथे भरा; रद्द केल्यास ते परत मिळते.",
   },
   // ── the email step ──
   whereToSend: {
@@ -365,13 +365,13 @@ export const WORDS = {
     hi: "अभी कोई बुकिंग नहीं। नक्शे पर बुक की गई दुकानें यहाँ दिखेंगी।",
     mr: "अजून बुकिंग नाही. नकाशावर बुक केलेली दुकाने इथे दिसतील.",
   },
-  depositPaid: { en: "Deposit paid", hi: "जमा राशि दी गई", mr: "अनामत रक्कम भरली" },
-  depositUnpaid: { en: "Deposit not paid", hi: "जमा राशि नहीं दी", mr: "अनामत रक्कम भरली नाही" },
-  // ── a deposit ──
+  depositPaid: { en: "Booking fee paid", hi: "बुकिंग शुल्क दिया गया", mr: "बुकिंग शुल्क भरले" },
+  depositUnpaid: { en: "Booking fee not paid", hi: "बुकिंग शुल्क नहीं दिया", mr: "बुकिंग शुल्क भरले नाही" },
+  // ── a booking fee ──
   depositOff: {
-    en: "Paying a deposit does not work right now. Nothing was paid.",
-    hi: "अभी जमा राशि नहीं दी जा सकती। कोई भुगतान नहीं हुआ।",
-    mr: "आत्ता अनामत रक्कम भरता येत नाही. काहीही भरले गेले नाही.",
+    en: "Paying a booking fee does not work right now. Nothing was paid.",
+    hi: "अभी बुकिंग शुल्क नहीं दिया जा सकता। कोई भुगतान नहीं हुआ।",
+    mr: "आत्ता बुकिंग शुल्क भरता येत नाही. काहीही भरले गेले नाही.",
   },
   payAmount: { en: "Pay {amount}", hi: "{amount} भरें", mr: "{amount} भरा" },
   paying: { en: "Paying", hi: "भुगतान हो रहा है", mr: "पैसे भरत आहे" },

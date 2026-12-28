@@ -26,7 +26,7 @@ import { shareLink } from "@/features/map/look";
 
 import GoLive from "./GoLive";
 import { Sheet } from "./OwnerApp";
-import { firstName, phoneWords, useChats, useDesk, useOwner } from "./owner";
+import { firstName, partyWords, phoneWords, useChats, useDesk, useOwner } from "./owner";
 
 const minuteOf = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
 const iso = (day: string, m: number) => `${day}T${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
@@ -243,7 +243,7 @@ export default function Today() {
                       <button className="nm" type="button" onClick={() => setOpen({ sheet: "bk", id: x.booking_id, mode: "view" })} style={{ textAlign: "left" }}>
                         <span>{who(x)}</span>{fresh && <span className="chip-s new">New</span>}
                       </button>
-                      <span className="mu">{told(x.notes).service}</span>
+                      <span className="mu">{[told(x.notes).service, partyWords(x)].filter(Boolean).join(", ")}</span>
                       <span className="st">
                         {ask ? (
                           <>
@@ -367,7 +367,7 @@ export default function Today() {
                     <span className="bk-t">{clock(r.m)}</span>
                     <span className="bk-m">
                       <span className="bk-n"><span>{who(x)}</span>{fresh && <span className="new-dot" aria-label="New" />}</span>
-                      <span className="bk-d">{told(x.notes).service}</span>
+                      <span className="bk-d">{[told(x.notes).service, partyWords(x)].filter(Boolean).join(", ")}</span>
                     </span>
                     <span className="bk-r">{x.came ? "Came" : x.status === "no_show" ? "Did not come" : ""}</span>
                   </button>
@@ -413,6 +413,7 @@ function VisitSheet({ b, mode, free, price, past, toMark, busy, onMode, onClose,
       <div className="group">
         <div className="line"><span style={{ flex: 1 }}>Today, {clock(minuteOf(b.slot))}</span><span className="t-sub">{state}</span></div>
         {service && <div className="line"><span style={{ flex: 1 }}>{service}</span><span className="t-sub">{price}</span></div>}
+        {partyWords(b) && <div className="line"><span style={{ flex: 1 }}>{partyWords(b)}</span></div>}
       </div>
       {answers.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

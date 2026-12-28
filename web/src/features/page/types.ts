@@ -28,7 +28,8 @@ export type PageAction =
 
 export type ActionType = PageAction["type"];
 
-export interface ServiceItem { name: string; note: string; price: string }
+/** `fee`: whole rupees a customer pays online to book it, "" for none. */
+export interface ServiceItem { name: string; note: string; price: string; fee?: string }
 export interface QuestionItem { q: string; a: string }
 export interface LinkItem { label: string; note: string; url: string }
 

@@ -8,6 +8,13 @@
  * /v1 → uvicorn in dev).
  */
 
+/** Whether this server can take a card payment at all. */
+export async function paymentsOn(): Promise<boolean> {
+  const r = await fetch("/v1/payments/config");
+  if (!r.ok) return false;
+  return Boolean((await r.json()).enabled);
+}
+
 export interface SettleResponse {
   status: string;
   payment_status: string;

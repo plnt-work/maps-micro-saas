@@ -1,7 +1,8 @@
 /**
  * Helpers (design board 19, the laptop): what each helper does for the
  * business, switched on or off, with the settings an owner changes most
- * (a reminder before the visit, a deposit, asking the customer to confirm).
+ * (a reminder before the visit, asking the customer to confirm). Booking fees
+ * are set on each service, in Settings.
  * Settings of other kinds (a list of services, each stylist's week) stay on
  * the full settings page. The helper that answers questions says how many
  * it answered itself.
@@ -38,7 +39,8 @@ export default function Helpers() {
 
 function HelperCard({ tenantId, a, m }: { tenantId: string; a: InstalledAgent; m?: MarketplaceAgent }) {
   const patch = usePatchAgent(tenantId);
-  const fields = Object.entries(m?.config_schema ?? {}).filter(([, f]) => SIMPLE.has(f.type)) as [string, ConfigField][];
+  // A booking fee is set on each service, in Settings, not once per helper.
+  const fields = Object.entries(m?.config_schema ?? {}).filter(([k, f]) => SIMPLE.has(f.type) && k !== "deposit_cents") as [string, ConfigField][];
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const value = (k: string, f: ConfigField) => (k in draft ? draft[k] : a.config[k] ?? f.default);
   const dirty = Object.keys(draft).length > 0;

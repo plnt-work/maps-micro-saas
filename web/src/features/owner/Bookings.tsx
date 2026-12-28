@@ -16,7 +16,7 @@ import { dayLong, weekdayShort } from "@/features/page/lang";
 import { Ico } from "@/features/map/icons";
 import { useToast } from "@/features/map/hooks";
 
-import { phoneWords, useOwner } from "./owner";
+import { partyWords, phoneWords, useOwner } from "./owner";
 import { WalkSheet } from "./Today";
 
 type Tab = "ahead" | "past" | "cancel";
@@ -123,11 +123,11 @@ export default function Bookings() {
                 <tr key={b.booking_id}>
                   <td className="tm">{oneDay ? clock(minuteOf(b.slot)) : when(b.slot)}</td>
                   <th scope="row">{who(b)}{opened - b.created_at < 3600 && tab === "ahead" && <span className="chip-s new" style={{ marginLeft: 8 }}>New</span>}</th>
-                  <td>{service(b)}</td>
+                  <td>{[service(b), partyWords(b)].filter(Boolean).join(", ")}</td>
                   <td className="d-mut">
                     {tab === "past" ? (b.came ? "Came" : b.status === "no_show" ? "Did not come" : "Not marked")
                       : tab === "cancel" ? "Cancelled"
-                        : b.status === "pending_payment" ? "Deposit not paid" : format(new Date(b.created_at * 1000), "d MMM, h:mm a")}
+                        : b.status === "pending_payment" ? "Booking fee not paid" : format(new Date(b.created_at * 1000), "d MMM, h:mm a")}
                   </td>
                 </tr>
               ))}
