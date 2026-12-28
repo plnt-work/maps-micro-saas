@@ -181,3 +181,15 @@ def test_the_page_is_told_how_many_people_a_booking_may_be_for(client):
     agents = {a["slug"]: a for a in c.get(f"/v1/tenants/{TID}/storefront").json()["agents"]}
     assert agents["booking-restaurant"]["party"] == [2, 6]
     assert agents["booking-salon"]["party"] is None
+
+
+def test_a_sample_shop_says_so(client):
+    """A made up shop for trying plnt looked like a real business."""
+    from surface.admin import _load_meta, _save_meta
+
+    c, _ = client
+    _provision({"place_id": "p1", "name": "Bakasur", "address": "x"})
+    assert c.get(f"/v1/tenants/{TID}/storefront").json()["business"]["sample"] is False
+    meta = _load_meta(TID)
+    _save_meta(TID, {**meta, "sample": True})
+    assert c.get(f"/v1/tenants/{TID}/storefront").json()["business"]["sample"] is True

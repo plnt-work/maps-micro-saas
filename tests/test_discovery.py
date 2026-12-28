@@ -117,3 +117,14 @@ def test_a_shop_without_a_booking_helper_shows_no_times(client):
     _tenant("plain", published=True, lat=18.5, lng=73.8, category="clinic")
     pin = client.get("/v1/places/area").json()["businesses"][0]
     assert pin["books"] is False and pin["free"] == []
+
+
+def test_a_sample_shop_says_so_on_the_map(client):
+    """A made up shop for trying plnt sat on the map like a real business."""
+    from surface.admin import _load_meta, _save_meta
+
+    _tenant("real", published=True, lat=18.9, lng=72.8)
+    _tenant("sample", published=True, lat=18.9, lng=72.8)
+    _save_meta("sample", {**_load_meta("sample"), "sample": True})
+    cards = {b["tenant_id"]: b["sample"] for b in client.get("/v1/places/area").json()["businesses"]}
+    assert cards == {"real": False, "sample": True}

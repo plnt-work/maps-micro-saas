@@ -95,6 +95,8 @@ def _business(tid: str, meta: dict[str, Any]) -> dict[str, Any] | None:
     profile["kind"] = kind_of(meta)
     # A real place nobody has claimed: its page says so, and offers the claim.
     profile["listing"] = bool(meta.get("listing"))
+    # A made up shop for trying plnt: its page and card say so.
+    profile["sample"] = bool(meta.get("sample"))
 
     # Layer live Google-owned fields (never persisted) over the seed.
     details = _live_details(str(biz.get("place_id") or ""))
