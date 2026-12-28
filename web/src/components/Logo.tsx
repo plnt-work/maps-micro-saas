@@ -26,7 +26,7 @@ interface Props {
   className?: string;
 }
 
-export function LogoMark({ size = 22, className }: { size?: number; className?: string }) {
+export function LogoMark({ size = 22, className, color = BRAND }: { size?: number; className?: string; color?: string }) {
   // viewBox 20×24 (pin is taller than wide) → keep the aspect ratio.
   const w = (size * 20) / 24;
   return (
@@ -40,7 +40,7 @@ export function LogoMark({ size = 22, className }: { size?: number; className?: 
       className={className}
     >
       <path
-        fill={BRAND}
+        fill={color}
         fillRule="evenodd"
         clipRule="evenodd"
         d="M10 1C5 1 1 4.8 1 9.5C1 15 7.5 21 9.2 22.6a1.1 1.1 0 0 0 1.6 0C12.5 21 19 15 19 9.5C19 4.8 15 1 10 1ZM10 6.1a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4Z"

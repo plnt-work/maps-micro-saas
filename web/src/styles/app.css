@@ -1,0 +1,189 @@
+/* plnt app layer. kit.css is the design canvas's kit, copied as is; this file
+   turns its 390 by 844 phone frames into real screens: full height on a phone
+   (notch and home bar included), and the laptop layout the canvas does not
+   draw for customers (the sheet becomes a panel at the left, as Maps does). */
+
+.screen { position: fixed; inset: 0; height: 100dvh; }
+.p.screen { overflow: hidden; }
+.close-dot { width: 30px; height: 30px; border-radius: 999px; background: var(--fill); display: grid; place-items: center; color: var(--ink-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* the live map: Google's tiles under the glass */
+.map-live { position: absolute; inset: 0; background: #F4F1EA; }
+.map-live .gm-style { font: inherit; }
+.map-none { background: #F4F1EA radial-gradient(circle at 70% 30%, #C4E5B1 0 90px, transparent 91px) no-repeat; }
+.pin-layer { position: absolute; left: 0; top: 0; }
+.pin-layer .pin { pointer-events: auto; }
+.pin-label > span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+/* kinds the canvas does not draw: gyms and plain shops */
+.pin.gym, .thumb.gym { --pc: #3D8B37; }
+.pin.shop, .thumb.shop { --pc: #B7860B; }
+
+/* ===== the map home ===== */
+/* .open also colours the word Open green; the search glass uses it to grow, so it keeps its ink */
+.home .search { top: calc(env(safe-area-inset-top, 0px) + 10px); color: var(--ink); }
+.home .me-btn { position: absolute; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 11px); z-index: 6; transition: opacity 200ms ease; }
+.home .bk-btn { position: absolute; right: 68px; top: calc(env(safe-area-inset-top, 0px) + 11px); z-index: 6; transition: opacity 200ms ease; }
+/* room for both round buttons beside the search glass, until it opens */
+.home .search:not(.open) { right: 124px; }
+.acct-scrim { position: fixed; inset: 0; z-index: 11; }
+.acct { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 66px); right: 12px; z-index: 12; width: min(300px, calc(100vw - 24px)); border-radius: 24px; padding: 14px 8px 8px; display: flex; flex-direction: column; gap: 8px; transform-origin: top right; animation: p-in 200ms var(--ease-out) both; }
+.acct-who { display: flex; align-items: center; gap: 12px; padding: 0 8px 6px; box-shadow: inset 0 -0.5px 0 var(--line); }
+.acct-list { display: flex; flex-direction: column; }
+.acct .res { padding: 0 8px; border-radius: 14px; }
+.home .chips { top: calc(env(safe-area-inset-top, 0px) + 70px); }
+.home .sheet { bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); touch-action: pan-x; }
+.home .sheet.dragging { transition: none; }
+.home .sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.home .loc-btn { position: absolute; right: 12px; z-index: 6; }
+.home .grip { flex: none; cursor: grab; touch-action: none; }
+/* the app's name, where the search glass starts */
+.brand { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding-right: 10px; box-shadow: inset -1px 0 0 var(--line); font-size: 19px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; color: var(--ink); }
+.search-results { padding: 0 16px 16px; overflow-y: auto; }
+/* the search glass has its own close; Chrome's clear button would be a second one */
+.search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.res { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; text-align: left; font-size: 17px; }
+.res + .res { box-shadow: 0 -0.5px 0 var(--line); }
+.res .sub { display: block; font-size: 13px; line-height: 18px; color: var(--ink-2); }
+
+@media (min-width: 768px) {
+  .home .search { right: auto; width: 390px; }
+  .home .search.open { right: auto; width: 390px; height: 460px; }
+  .home .chips { left: 410px; right: 72px; top: calc(env(safe-area-inset-top, 0px) + 17px); padding: 0; }
+  .home .sheet { left: 12px; right: auto; width: 390px; top: 72px; bottom: 12px; height: auto !important; }
+  .home .sheet.card-mode { top: auto; max-height: calc(100dvh - 84px); }
+  .home .loc-btn { top: auto !important; bottom: 16px; }
+  .home .grip { cursor: default; }
+}
+
+/* ===== a shop's own page, in the map's sheet ===== */
+.shop-head { display: flex; flex-direction: column; gap: 18px; padding: 2px 16px 4px; }
+.mini-pin { position: absolute; left: 50%; top: 50%; z-index: 1; pointer-events: none; }
+.photo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.photo-grid > .photo { height: 120px; width: 100%; }
+.faq-btn { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; text-align: left; }
+.lang-seg { align-self: center; }
+
+/* ===== sheets over a page or the map: booking, your bookings ===== */
+.modal-scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.35); animation: p-fade 260ms ease both; }
+.modal { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 52px); bottom: 0; z-index: 21; background: var(--surface); border-radius: 34px 34px 0 0; display: flex; flex-direction: column; overflow: hidden; animation: p-sheet-up 500ms var(--ease-drawer) both; }
+@keyframes p-sheet-up { from { transform: translateY(100%); } }
+.modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal-head { display: flex; align-items: flex-start; gap: 8px; padding: 4px 12px 10px 20px; }
+.modal-foot { position: absolute; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); padding: 10px 10px 12px; border-radius: 32px; display: flex; flex-direction: column; gap: 8px; }
+.day-btn { flex: none; width: 64px; height: 68px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); transition: transform 160ms var(--ease-out), background-color 200ms ease; }
+.day-btn:active { transform: scale(0.96); }
+.day-btn.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.day-btn:disabled { color: var(--ink-3); cursor: default; }
+.day-btn .w { font-size: 13px; line-height: 16px; font-weight: 500; }
+.day-btn .n { font-size: 20px; line-height: 24px; font-weight: 650; }
+.day-btn .c { font-size: 11px; line-height: 13px; }
+.in-field { display: flex; align-items: center; gap: 4px; min-height: 50px; padding: 0 4px 0 14px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.in-field input { flex: 1; min-width: 0; height: 48px; border: 0; background: none; font-size: 17px; outline: none; }
+.in-field:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.line-in { flex: 1; min-width: 0; height: 24px; border: 0; background: none; outline: none; font-size: 17px; }
+.alert { border-radius: 14px; background: var(--warn-soft); color: var(--warn-ink); padding: 12px 14px; font-size: 15px; line-height: 20px; }
+@media (min-width: 768px) {
+  .modal { left: 50%; right: auto; width: 480px; top: 32px; bottom: 32px; transform: translateX(-50%); border-radius: 28px; animation: p-modal-in 340ms var(--ease-out) both; }
+  @keyframes p-modal-in { from { opacity: 0; transform: translateX(-50%) scale(0.96); } }
+  .modal-foot { bottom: 10px; }
+}
+
+/* ===== asking a shop ===== */
+.ask { background: #EAF0FA url("/plnt/chat-wallpaper.svg") center / cover no-repeat; }
+.ask-col { position: relative; height: 100%; max-width: 560px; margin: 0 auto; }
+.ask-scroll { position: absolute; inset: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; overscroll-behavior: contain; }
+.ask-top { position: absolute; left: 8px; right: 8px; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 6; height: 60px; border-radius: 30px; display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+.ask-bar { position: absolute; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); z-index: 6; height: 58px; border-radius: 29px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 18px; }
+.ask-bar input { flex: 1; min-width: 0; height: 48px; border: 0; background: none; font-size: 17px; outline: none; }
+.ask .chips { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); }
+.typing { display: inline-flex; gap: 4px; padding: 4px 2px; }
+.typing i { width: 7px; height: 7px; border-radius: 4px; background: var(--ink-3); animation: p-blink 1.2s ease-in-out infinite; }
+.typing i:nth-child(2) { animation-delay: 160ms; }
+.typing i:nth-child(3) { animation-delay: 320ms; }
+@keyframes p-blink { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
+
+.mic.on { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .modal, .modal-scrim, .typing i { animation: none; }
+  .day-btn { transition: none; }
+}
+
+/* ===== the owner's screens ===== */
+/* .p.screen hides overflow (the map must not scroll); these screens scroll as a page */
+.p.screen.owner, .p.screen.ob, .p.owner-desk { overflow-y: auto; }
+.owner { overflow-y: auto; overscroll-behavior-y: contain; background: var(--bg); }
+.owner-col { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 4px) 16px calc(env(safe-area-inset-bottom, 0px) + 116px); }
+.o-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 0; }
+.o-head h1 { font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.025em; }
+.owner .tabbar { position: fixed; left: max(14px, calc(50% - 266px)); right: max(14px, calc(50% - 266px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
+.owner > .edge-bottom { position: fixed; left: 0; right: 0; z-index: 7; height: 130px; pointer-events: none; }
+.tab { text-decoration: none; }
+.o-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); z-index: 21; max-height: calc(100dvh - 56px); border-radius: 34px; display: flex; flex-direction: column; overflow: hidden; animation: p-sheet-up 500ms var(--ease-drawer) both; }
+.o-sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
+@media (min-width: 768px) {
+  .o-sheet { left: calc(50% - 240px); right: auto; width: 480px; bottom: 24px; }
+}
+
+/* ===== signing up ===== */
+.ob { overflow-y: auto; overscroll-behavior-y: contain; background: var(--bg); }
+.ob-col { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 56px; display: flex; flex-direction: column; gap: 22px; }
+.ob-top { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.ob-top .brand { box-shadow: none; padding-right: 0; }
+.ob-title { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.025em; }
+.ob-steps { display: flex; align-items: center; gap: 4px; }
+.ob-steps > i { flex: 1; height: 4px; border-radius: 2px; background: var(--fill-2); }
+.ob-steps > i.on { background: var(--accent); }
+.ob-steps > span { flex: none; margin-left: 8px; }
+.ob-field { display: flex; align-items: center; gap: 10px; padding: 0 16px; min-height: 52px; }
+.ob-field .line-in { height: 50px; }
+.ob-pick { width: 100%; gap: 12px; padding-top: 10px; padding-bottom: 10px; }
+.ob-pick:disabled { opacity: 0.5; }
+@media (min-width: 768px) { .ob-col { padding-top: 48px; } }
+
+/* the week, as an owner edits it */
+/* a phone: the day and its switch, the times on a line of their own; wider: one line */
+.wk-day { flex-wrap: wrap; gap: 8px 10px; align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.wk-name { flex: 1; min-width: 0; }
+.wk-times { order: 3; flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
+.wk-span { display: flex; align-items: center; gap: 6px; }
+.wk-time { height: 36px; min-width: 0; width: 124px; padding: 0 8px; border: 0; border-radius: 10px; background: var(--bg); font-size: 15px; color: var(--ink); }
+@media (min-width: 600px) {
+  .wk-day { flex-wrap: nowrap; }
+  .wk-name { flex: none; width: 120px; }
+  .wk-times { order: 0; flex: 1; flex-basis: auto; }
+}
+.wk-span .ibtn { width: 32px; height: 32px; }
+
+/* ===== the owner's screens on a laptop ===== */
+.owner-desk { position: fixed; inset: 0; overflow-y: auto; background: var(--bg); }
+.owner-desk .n-side { position: sticky; top: 0; height: 100dvh; align-self: flex-start; }
+.owner-desk .n-map { opacity: 0.55; }
+.owner-desk .n-panel { overflow-y: auto; }
+.owner-desk .d-nav > a { text-decoration: none; color: var(--ink); }
+.n-col { display: flex; flex-direction: column; gap: 20px; }
+.n-stack { display: flex; flex-direction: column; gap: 12px; }
+.s12 { grid-column: span 12; }
+.d-tile.warn-tile { background: var(--warn-soft); }
+.d-tile.warn-tile .d-tile-l, .d-tile.warn-tile .d-val, .d-tile.warn-tile .d-delta { color: var(--warn-ink); }
+.t tbody tr.on th, .t tbody tr.on td { background: rgba(0, 113, 227, 0.06); }
+.e-sticky { position: sticky; top: 20px; }
+.d-week > button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 0.5px var(--line); }
+.d-week > button.on { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.d-week .w { font-size: 12px; line-height: 16px; }
+.d-week .n { font-size: 20px; line-height: 26px; font-weight: 650; }
+.d-week .c { font-size: 12px; line-height: 16px; color: var(--ink-2); }
+.d-week > button.on .c { color: rgba(255, 255, 255, 0.85); }
+/* a conversation beside the list of chats */
+.c-pane { position: relative; height: calc(100dvh - 150px); min-height: 520px; border-radius: 18px; overflow: hidden; box-shadow: 0 0 0 0.5px var(--line); }
+.c-pane .ask-col { max-width: none; }
+.c-pane .ask-top { top: 8px; }
+.c-pane .ask-bar { bottom: 12px; }
+
+/* The round buttons keep the spacing of five whatever their number: two of
+   them sit side by side at the left, not at the two edges. */
+.acts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); justify-items: center; }
+/* a page shown in a phone frame: room for the phone's own top bar */
+.d-preview .scroll > .p { padding-top: 34px; }
+

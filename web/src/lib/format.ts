@@ -17,3 +17,12 @@ export function calendarUrl(title: string, iso: string, address: string, durMin 
   });
   return `https://calendar.google.com/calendar/render?${p.toString()}`;
 }
+
+/** "₹400" from minor units, in the Indian way of writing money. */
+export function money(cents: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-IN", { style: "currency", currency: currency.toUpperCase(), maximumFractionDigits: 0 }).format(cents / 100);
+  } catch {
+    return `${Math.round(cents / 100)} ${currency.toUpperCase()}`;
+  }
+}

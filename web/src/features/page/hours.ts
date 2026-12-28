@@ -24,8 +24,8 @@ const shortDay = (lang: Lang, i: number) => (lang === "en" ? DAYS[i] : weekdaySh
 
 const minuteOfWeek = (p: HoursPoint) => p.day * DAY + p.hour * 60 + (p.minute ?? 0);
 
-/** Minute of the week → "8 PM", "8:30 PM". */
-function clock(m: number): string {
+/** Minute of the week (or of a day) → "8 PM", "8:30 PM". */
+export function clock(m: number): string {
   const h = Math.floor((m % DAY) / 60);
   const min = m % 60;
   return `${h % 12 || 12}${min ? `:${String(min).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
@@ -75,6 +75,24 @@ export function openLine(
   if (s.always) return say(lang, "open24");
   if (s.open) return say(lang, "openNow", { time: clock(s.at) });
   return say(lang, "closedNow", { when: `${s.today ? "" : `${shortDay(lang, Math.floor(s.at / DAY) % 7)} `}${clock(s.at)}` });
+}
+
+/** The open or closed line the way the map's card and the page's head show
+ *  it: the word in its colour, then the rest. "Open" "until 9 PM"; "Closed."
+ *  "Opens at 5 PM, in 10 minutes"; null when there are no hours on file. */
+export function openParts(
+  hours: StorefrontHours | null | undefined, now: Date = new Date(), lang: Lang = "en",
+): { open: boolean; word: string; rest: string } | null {
+  const s = standing(hours, now);
+  if (!s) return null;
+  if (s.always) return { open: true, word: say(lang, "open24"), rest: "" };
+  if (s.open) return { open: true, word: say(lang, "openWord"), rest: say(lang, "untilTime", { time: clock(s.at) }) };
+  const t = now.getDay() * DAY + now.getHours() * 60 + now.getMinutes();
+  const wait = (s.at - t + WEEK) % WEEK;
+  const rest = s.today
+    ? say(lang, "opensAt", { time: clock(s.at) }) + (wait <= 60 ? `, ${say(lang, "inMinutes", { n: wait })}` : "")
+    : say(lang, "opensDayAt", { day: shortDay(lang, Math.floor(s.at / DAY) % 7), time: clock(s.at) });
+  return { open: false, word: say(lang, "closedWord"), rest };
 }
 
 export interface HoursRow {
@@ -132,4 +150,18 @@ export function weekRows(hours: StorefrontHours | null | undefined, lang: Lang =
     hours: told(r.text, r.closed),
     closed: r.closed,
   }));
+}
+
+/** A day's opening times as minutes after its midnight, in order: "10 AM
+ *  to 1 PM, 5 to 8 PM" is [[600, 780], [1020, 1200]]. */
+export function dayPeriods(hours: StorefrontHours | null | undefined, d: Date): [number, number][] {
+  return (hours?.periods ?? [])
+    .filter((p) => p?.open && p.open.day === d.getDay())
+    .map((p): [number, number] => {
+      const from = p.open.hour * 60 + (p.open.minute ?? 0);
+      if (!p.close) return [from, DAY];
+      const to = p.close.hour * 60 + (p.close.minute ?? 0);
+      return [from, p.close.day === p.open.day ? to : to + DAY];
+    })
+    .sort((a, b) => a[0] - b[0]);
 }

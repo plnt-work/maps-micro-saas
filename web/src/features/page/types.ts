@@ -15,6 +15,8 @@ export interface PageSign {
 
 export interface BookQuestion {
   label: string;
+  /** Answers to tap, with commas between ("Under 12, 12 to 40"); may be empty. */
+  choices?: string;
   required: boolean;
 }
 
@@ -36,7 +38,7 @@ export type PageSection = SectionBase & (
   | { type: "services"; data: { items: ServiceItem[] } }
   | { type: "questions"; data: { items: QuestionItem[] } }
   | { type: "links"; data: { items: LinkItem[] } }
-  | { type: "text"; data: { body: string } }
+  | { type: "text"; data: { body: string; name?: string; line?: string } }
   | { type: "photos" | "hours"; data: Record<string, never> }
 );
 

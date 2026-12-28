@@ -13,7 +13,16 @@ export interface Reservation {
   business_name: string;
   slot: string;
   party_size?: number | null;
+  /** confirmed, pending_payment, cancelled or no_show. */
   status: string;
+  /** Still ahead by the business's clock, and not cancelled. */
+  upcoming: boolean;
+  /** The service picked on the page, when one was. */
+  service?: string;
+  address?: string;
+  lat?: number | null;
+  lng?: number | null;
+  place_id?: string;
   deposit_cents?: number | null;
   payment_status?: string | null;
   currency?: string | null;
@@ -36,6 +45,20 @@ export async function getReservations(): Promise<Reservation[]> {
   return ((await r.json()).reservations ?? []) as Reservation[];
 }
 
+/** What a business wrote back in its chat to this browser's person. */
+export interface ShopReply {
+  id: string;
+  /** Unix seconds. */
+  ts: number;
+  text: string;
+}
+
+export async function getReplies(tenantId: string): Promise<ShopReply[]> {
+  const r = await fetch(`/v1/reservations/replies/${encodeURIComponent(tenantId)}`);
+  if (!r.ok) throw new Error(`replies ${r.status}`);
+  return ((await r.json()).replies ?? []) as ShopReply[];
+}
+
 export async function cancelReservation(
   tenantId: string,
   bookingId: string,
@@ -46,4 +69,21 @@ export async function cancelReservation(
   );
   if (!r.ok) throw new Error(`cancel ${r.status}`);
   return r.json();
+}
+
+/** Move a booking this browser made to another free time. */
+export async function moveReservation(tenantId: string, bookingId: string, slot: string): Promise<void> {
+  const r = await fetch(
+    `/v1/reservations/${encodeURIComponent(tenantId)}/${encodeURIComponent(bookingId)}/move`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slot }) },
+  );
+  if (!r.ok) {
+    let detail = "";
+    try {
+      detail = String((await r.json()).detail ?? "");
+    } catch {
+      // no body to read
+    }
+    throw new Error(detail || `move ${r.status}`);
+  }
 }

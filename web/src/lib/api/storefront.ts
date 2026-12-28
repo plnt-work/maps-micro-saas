@@ -49,6 +49,13 @@ export interface StorefrontBusiness {
   photos?: { url: string; attribution?: string }[];
   /** Ownership-proof gate — true when the merchant passed OTP verification. */
   verified?: boolean;
+  /** restaurant, clinic, salon, gym or shop, from the category; may be empty. */
+  kind?: string;
+  /** Days the business is closed besides its weekly hours, YYYY-MM-DD. */
+  closed_dates?: string[];
+  /** A real place nobody has claimed yet: its page offers the claim, and has
+   *  no booking or chat. */
+  listing?: boolean;
 }
 
 /** An installed + enabled agent for this tenant. `slug` is the routing key
