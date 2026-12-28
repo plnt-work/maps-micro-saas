@@ -32,4 +32,10 @@ fi
 command -v npm >/dev/null || apk add --no-cache nodejs npm
 cd web
 npm ci --no-audit --no-fund
-npm run build
+# Build beside the live app and swap it in only once the build worked. A build
+# that stops halfway (the phone runs out of memory, or the deploy is cut short)
+# would otherwise leave the server with no pages, every one an error.
+rm -rf dist.new
+npm run build -- --outDir dist.new
+rm -rf dist
+mv dist.new dist
