@@ -421,8 +421,10 @@ def is_verified(meta: dict[str, Any] | None) -> bool:
 
 
 def held_place(meta: dict[str, Any] | None) -> str:
-    """The Google place this business holds for its approved owner, or ""."""
-    if not is_verified(meta):
+    """The Google place this business holds for its approved owner, or "". A
+    sample made of a real place holds nothing: that place's owner can still
+    claim it, and their own pin replaces the sample once they are live."""
+    if not is_verified(meta) or (meta or {}).get("sample"):
         return ""
     biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
     return str(biz.get("place_id") or "")

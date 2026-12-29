@@ -380,6 +380,26 @@ def test_a_place_that_has_an_owner_cannot_be_claimed_again(claims, monkeypatch):
     assert _claim(owner, slug="hand-made-two", place_id="manual:hand-made").status_code == 201
 
 
+def test_a_sample_of_a_real_place_keeps_neither_its_owner_out_nor_its_pin(claims):
+    """We show a business plnt with a sample of its own page. That must not
+    stop the business joining, and once its own page is live the pin is its."""
+    from surface.admin import provision_tenant_record
+
+    app, owner, boss, _ = claims
+    provision_tenant_record("bakasur-sample", display_name="Bakasur", extra={
+        "business": {"name": "Bakasur Pizza Kitchen", "place_id": "pid-1", "lat": 18.55, "lng": 73.78},
+        "verification": {"status": "verified", "method": "operator"},
+        "owner_email": "boss@example.com", "published": True, "sample": True,
+    })
+    assert _on_the_map(app) == ["bakasur-sample"]
+    assert _claim(owner).status_code == 201
+    assert _confirm_address(owner) == "review"
+    boss.post(f"/v1/admin/claims/{TID}", json={"approve": True})
+    assert _on_the_map(app) == ["bakasur-sample"]       # approved, not live yet
+    assert _go_live(owner) == 200
+    assert _on_the_map(app) == [TID]
+
+
 def test_only_its_owner_or_an_operator_can_delete_a_business(claims, env, monkeypatch):
     """Deleting was an operator only route, so an owner pressing Delete this
     business got an error. It must not open to everyone who can sign in."""

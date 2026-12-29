@@ -90,7 +90,8 @@ def area(
         biz = meta.get("business")
         return str(biz.get("place_id") or "") if isinstance(biz, dict) else ""
 
-    # A place whose approved owner has gone live: their own pin replaces the listing.
+    # A place whose approved owner has gone live: their own pin replaces the
+    # listing, or a sample made of it.
     claimed = {held_place(m) for m in metas.values() if m and m.get("published")} - {""}
 
     for tid, meta in metas.items():
@@ -99,7 +100,7 @@ def area(
         # listings whose place nobody here owns.
         if meta is None or not meta.get("published") or not (is_verified(meta) or listing):
             continue
-        if listing and place(meta) in claimed:
+        if (listing or meta.get("sample")) and place(meta) in claimed:
             continue
         biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
         lat, lng = biz.get("lat"), biz.get("lng")
