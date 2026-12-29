@@ -77,7 +77,7 @@ def area(
     limit: int = Query(default=200),
 ) -> dict[str, Any]:
     from surface.admin import _list_tenant_ids, _load_meta
-    from surface.onboard import is_verified
+    from surface.onboard import held_place, is_verified
     from surface.storefront import business_id
 
     box = _parse_bbox(bbox) if bbox else None
@@ -90,8 +90,9 @@ def area(
         biz = meta.get("business")
         return str(biz.get("place_id") or "") if isinstance(biz, dict) else ""
 
-    # A place whose approved owner has gone live: their own pin replaces the listing.
-    claimed = {place(m) for m in metas.values() if m and m.get("published") and is_verified(m)} - {""}
+    # A place whose approved owner has gone live: their own pin replaces the
+    # listing, or a sample made of it.
+    claimed = {held_place(m) for m in metas.values() if m and m.get("published")} - {""}
 
     for tid, meta in metas.items():
         listing = bool(meta and meta.get("listing"))
@@ -99,7 +100,7 @@ def area(
         # listings whose place nobody here owns.
         if meta is None or not meta.get("published") or not (is_verified(meta) or listing):
             continue
-        if listing and place(meta) in claimed:
+        if (listing or meta.get("sample")) and place(meta) in claimed:
             continue
         biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
         lat, lng = biz.get("lat"), biz.get("lng")

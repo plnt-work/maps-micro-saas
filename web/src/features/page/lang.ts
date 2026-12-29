@@ -308,9 +308,9 @@ export const WORDS = {
   feeShort: { en: "{amount} to book", hi: "बुक करने के {amount}", mr: "बुक करण्यासाठी {amount}" },
   sampleShop: { en: "Sample", hi: "नमूना", mr: "नमुना" },
   sampleNote: {
-    en: "A sample shop for trying plnt. Bookings here reach nobody real.",
-    hi: "plnt आज़माने के लिए एक नमूना दुकान। यहाँ की बुकिंग किसी असली दुकान तक नहीं जाती।",
-    mr: "plnt वापरून पाहण्यासाठी एक नमुना दुकान. इथली बुकिंग कोणत्याही खऱ्या दुकानाकडे जात नाही.",
+    en: "A sample page for trying plnt. Bookings made here do not reach the business.",
+    hi: "plnt आज़माने के लिए एक नमूना पेज। यहाँ की गई बुकिंग इस व्यवसाय तक नहीं पहुँचती।",
+    mr: "plnt वापरून पाहण्यासाठी एक नमुना पेज. इथे केलेली बुकिंग या व्यवसायापर्यंत पोहोचत नाही.",
   },
   listening: { en: "Listening. Speak in any language.", hi: "सुन रहे हैं। किसी भी भाषा में बोलें।", mr: "ऐकत आहोत. कोणत्याही भाषेत बोला." },
   bookedWord: { en: "Booked", hi: "बुक हो गया", mr: "बुक झाले" },
