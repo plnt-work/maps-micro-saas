@@ -224,3 +224,32 @@ def test_the_samples_are_on_the_map_take_bookings_and_say_they_are_samples(home,
     _save_meta("thali-ghar", {**meta, "published": False})
     seed.samples()
     assert _load_meta("thali-ghar")["published"] is False
+
+
+def test_every_operator_can_run_every_sample_and_no_real_business(home, monkeypatch):
+    """Two of us show plnt to businesses, each signed in as themselves, so a
+    booking made on a sample must show in the dashboard of either."""
+    from surface.admin import _load_meta
+    from surface.auth_deps import manages
+
+    seed = _seed()
+    _tenant("real-cafe", "pid-cafe", owner_email="owner@cafe.example", published=True,
+            verification={"status": "verified"})
+    monkeypatch.setenv("PLNT_CLOUD_OPERATORS", "boss@example.com, partner@example.com")
+    seed.showcase()
+    seed.samples()
+    seed.share()
+    made = ["sanjeevani", "hasya-dental", "saaj-salon", "thali-ghar"]
+    for tid in made:
+        meta = _load_meta(tid)
+        assert meta["owner_email"] == "boss@example.com", tid
+        assert manages(meta, "boss@example.com") and manages(meta, "partner@example.com"), tid
+
+    # Someone added to the operators later gets them at the next start.
+    monkeypatch.setenv("PLNT_CLOUD_OPERATORS", "boss@example.com,partner@example.com,third@example.com")
+    seed.share()
+    seed.share()
+    for tid in made:
+        assert _load_meta(tid)["staff_emails"] == ["partner@example.com", "third@example.com"], tid
+    assert not manages(_load_meta("real-cafe"), "partner@example.com")
+

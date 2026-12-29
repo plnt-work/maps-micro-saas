@@ -7,9 +7,13 @@ laptop (showcase.json, with a made up phone number), and three more made up
 shops in Kothrud, where the map opens (samples.json): a dental studio, a
 salon and a thali restaurant. Each is marked as a sample on its card and
 page, is live on the map, and takes real bookings from anyone trying plnt.
-They belong to the first operator, so a booking just made shows in their
-dashboard. A phone that already had Sanjeevani from before there were samples
-has it marked and put on the map once; after that it is left alone too.
+A phone that already had Sanjeevani from before there were samples has it
+marked and put on the map once; after that it is left alone too.
+
+Every sample belongs to the operators (PLNT_CLOUD_OPERATORS): the first owns
+it and the others are on its people, so a booking just made shows in the
+dashboard of whoever is showing plnt. An operator added later gets every
+sample at the next start.
 
 Listings: the real South Mumbai places in scripts/demo_seed.py, found on
 Google Maps with the Places key. They are on the map as businesses that have
@@ -28,13 +32,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
-def _owner() -> str:
-    owners = [e.strip().lower() for e in os.environ.get("PLNT_CLOUD_OPERATORS", "").split(",") if e.strip()]
-    return owners[0] if owners else ""
+def _operators() -> list[str]:
+    """PLNT_CLOUD_OPERATORS in its own order: the first owns the samples."""
+    return [e.strip().lower() for e in os.environ.get("PLNT_CLOUD_OPERATORS", "").split(",") if e.strip()]
 
 
 def _add_sample(data: dict) -> None:
-    """One sample shop, live on the map and taking bookings, for the first
+    """One sample, live on the map and taking bookings, for the first
     operator. Its `week` (an owner's opening hours) is what the page shows
     and what can be booked."""
     from surface.admin import _load_meta, provision_tenant_record
@@ -44,10 +48,11 @@ def _add_sample(data: dict) -> None:
     tid = data["tenant_id"]
     if _load_meta(tid):
         return
-    owner = _owner()
-    if not owner:
+    operators = _operators()
+    if not operators:
         print(f"seed: PLNT_CLOUD_OPERATORS is empty, so there is no one to give {tid} to")
         return
+    owner = operators[0]
     business = dict(data["business"])
     if data.get("week"):
         business["open_hours"] = data["week"]
@@ -84,6 +89,22 @@ def samples() -> None:
         _add_sample(data)
 
 
+def share() -> None:
+    """Every operator can run every sample: the ones after the first are put
+    on its people, also when they join PLNT_CLOUD_OPERATORS after it was made."""
+    from surface.admin import _list_tenant_ids, _load_meta, _save_meta
+
+    for tid in _list_tenant_ids():
+        meta = _load_meta(tid) or {}
+        if not meta.get("sample"):
+            continue
+        staff = list(meta.get("staff_emails") or [])
+        new = [e for e in _operators() if e != meta.get("owner_email") and e not in staff]
+        if new:
+            _save_meta(tid, {**meta, "staff_emails": staff + new})
+            print(f"seed: {', '.join(new)} can now run the sample {tid}")
+
+
 def listings() -> None:
     from scripts.demo_seed import DEMOS, _resolve_business
     from services import places
@@ -108,4 +129,5 @@ def listings() -> None:
 if __name__ == "__main__":
     showcase()
     samples()
+    share()
     listings()
