@@ -253,3 +253,58 @@ def test_every_operator_can_run_every_sample_and_no_real_business(home, monkeypa
         assert _load_meta(tid)["staff_emails"] == ["partner@example.com", "third@example.com"], tid
     assert not manages(_load_meta("real-cafe"), "partner@example.com")
 
+
+def test_a_demo_is_the_real_business_on_google_under_the_page_we_wrote(home, monkeypatch):
+    """We show a real business plnt with a sample of its own page: its photos,
+    rating and hours from Google, and our page over them. Nothing is made up
+    when Google cannot be asked, and once the business has joined itself the
+    sample is not made again."""
+    import shutil
+
+    from services import places
+    from surface.admin import _load_meta, provision_tenant_record
+    from tenancy import page
+    from workflows.activities import day_slots
+
+    seed = _seed()
+    demo = json.loads((ROOT / ".homedroid" / "demos.json").read_text())[0]
+    tid, pid = demo["tenant_id"], demo["place_id"]
+    monkeypatch.setenv("PLNT_CLOUD_OPERATORS", "boss@example.com")
+    seed.samples()
+    assert _load_meta(tid) is None                    # no Places key
+
+    # Monday to Saturday 10:00 to 20:30, Sunday 10:00 to 13:00, as on its listing.
+    week = [{"open": {"day": d, "hour": 10, "minute": 0},
+             "close": {"day": d, "hour": 13 if d == 0 else 20, "minute": 0 if d == 0 else 30}} for d in range(7)]
+    google = places.PlaceDetails(
+        place_id=pid, name="Reva Ayurved,Panchkarma Clinic, keshayueved",
+        address="Ganesh Colony, Jalgaon, Maharashtra 425001, India", latitude=21.010534, longitude=75.550094,
+        types=["medical_clinic"], category="Health", phone="+91 96897 40360", website="", price_level="",
+        summary="", hours={"weekday_descriptions": [], "periods": week},
+        rating=4.9, user_rating_count=51, photos=[])
+    monkeypatch.setattr(places, "details", lambda p: google if p == pid else None)
+    seed.samples()
+    meta = _load_meta(tid)
+    biz = meta["business"]
+    assert (biz["place_id"], biz["address"], biz["phone"]) == (pid, google.address, google.phone)
+    assert (biz["lat"], biz["lng"]) == (google.latitude, google.longitude)
+    assert (biz["name"], biz["category"]) == (demo["business"]["name"], demo["business"]["category"])
+    assert meta["sample"] is True and meta["published"] is True
+    assert meta["verification"]["status"] == "verified" and meta["owner_email"] == "boss@example.com"
+    assert _pins(_client()).get(tid) is False         # on the map, bookable, not a listing
+    monday, sunday = "2099-01-05", "2099-01-04"
+    assert [min(day_slots(tid, "intake-clinic", d)["left"])[11:16] for d in (monday, sunday)] == ["10:00", "10:00"]
+    assert max(day_slots(tid, "intake-clinic", sunday)["left"])[11:16] == "12:30"
+    # The page is one its owner could have saved.
+    for s in page.view(meta)["sections"]:
+        page._clean_fields(s["data"], page.SECTION_TYPES[s["type"]]["fields"], s["title"])
+    page.apply_ops(meta, [{"op": "set_sign", **demo["page"]["sign"]},
+                          {"op": "set_actions", "actions": demo["page"]["actions"]}], meta["page"]["version"])
+
+    # The business joins and is approved, and the operator deletes the sample.
+    provision_tenant_record("reva-own", display_name="Reva", extra={
+        "business": {"name": "Reva", "place_id": pid, "lat": 21.01, "lng": 75.55},
+        "owner_email": "doctor@example.com", "verification": {"status": "verified"}})
+    shutil.rmtree(home / "tenants" / tid)
+    seed.samples()
+    assert _load_meta(tid) is None

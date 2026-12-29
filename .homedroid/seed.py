@@ -10,6 +10,11 @@ page, is live on the map, and takes real bookings from anyone trying plnt.
 A phone that already had Sanjeevani from before there were samples has it
 marked and put on the map once; after that it is left alone too.
 
+Demos (demos.json): a sample of the page of a real business we show plnt to,
+made of what its Google listing shows (photos, rating, hours) under the page
+we wrote for it. It waits for a start that has the Places key, and is not
+made again once the business itself has joined: its own page is the one.
+
 Every sample belongs to the operators (PLNT_CLOUD_OPERATORS): the first owns
 it and the others are on its people, so a booking just made shows in the
 dashboard of whoever is showing plnt. An operator added later gets every
@@ -40,9 +45,12 @@ def _operators() -> list[str]:
 def _add_sample(data: dict) -> None:
     """One sample, live on the map and taking bookings, for the first
     operator. Its `week` (an owner's opening hours) is what the page shows
-    and what can be booked."""
+    and what can be booked. A demo's `place_id` brings what Google shows of
+    the real business, with the details given here over it."""
+    from services import places
     from surface.admin import _load_meta, provision_tenant_record
     from surface.admin_v2 import AgentInstall, install_agent
+    from surface.onboard import _place_taken
     from workflows.activities import profile_hours
 
     tid = data["tenant_id"]
@@ -54,6 +62,14 @@ def _add_sample(data: dict) -> None:
         return
     owner = operators[0]
     business = dict(data["business"])
+    if data.get("place_id"):
+        if _place_taken(data["place_id"]):
+            return
+        found = places.details(data["place_id"])
+        if found is None:
+            print(f"seed: Google gave nothing for {tid}, so it waits for the next start")
+            return
+        business = {**found.seed(), **business}
     if data.get("week"):
         business["open_hours"] = data["week"]
         business["hours"] = profile_hours(data["week"])
@@ -85,8 +101,9 @@ def showcase() -> None:
 
 
 def samples() -> None:
-    for data in json.loads((ROOT / ".homedroid" / "samples.json").read_text()):
-        _add_sample(data)
+    for name in ("samples.json", "demos.json"):
+        for data in json.loads((ROOT / ".homedroid" / name).read_text()):
+            _add_sample(data)
 
 
 def share() -> None:

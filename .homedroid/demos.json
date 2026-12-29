@@ -1,0 +1,113 @@
+[
+ {
+  "tenant_id": "reva-ayurved",
+  "place_id": "ChIJOU4lb8cP2TsRsB_TFxZdOAo",
+  "business": {
+   "name": "Reva Ayurved Panchkarma Clinic",
+   "category": "Ayurvedic clinic",
+   "tz": "Asia/Kolkata",
+   "summary": "Ayurvedic consultation, Panchakarma, and Keshayurved hair and scalp care."
+  },
+  "page": {
+   "version": 1,
+   "sign": {
+    "colour": "bottle-green",
+    "name_local": "रेवा आयुर्वेद पंचकर्म क्लिनिक"
+   },
+   "actions": [
+    {
+     "type": "book",
+     "label": "Book an appointment",
+     "questions": [
+      {
+       "label": "What would you like help with?",
+       "required": false
+      },
+      {
+       "label": "First visit here?",
+       "required": false,
+       "choices": "Yes, No"
+      }
+     ]
+    },
+    {
+     "type": "ask",
+     "label": "Ask"
+    },
+    {
+     "type": "call",
+     "label": "Call"
+    },
+    {
+     "type": "directions",
+     "label": "Directions"
+    }
+   ],
+   "sections": [
+    {
+     "id": "services",
+     "type": "services",
+     "title": "Treatments",
+     "on": true,
+     "data": {
+      "items": [
+       {
+        "name": "Consultation with the doctor",
+        "note": "The doctor sees you and plans your treatment",
+        "price": "",
+        "fee": ""
+       },
+       {
+        "name": "Panchakarma",
+        "note": "Ayurvedic cleansing therapies, as the doctor advises",
+        "price": "",
+        "fee": ""
+       },
+       {
+        "name": "Hair and scalp treatment",
+        "note": "Keshayurved care for hair and scalp",
+        "price": "",
+        "fee": ""
+       }
+      ]
+     }
+    },
+    {
+     "id": "questions",
+     "type": "questions",
+     "title": "Common questions",
+     "on": true,
+     "data": {}
+    },
+    {
+     "id": "photos",
+     "type": "photos",
+     "title": "Photos",
+     "on": true,
+     "data": {}
+    },
+    {
+     "id": "hours",
+     "type": "hours",
+     "title": "Hours and location",
+     "on": true,
+     "data": {}
+    }
+   ]
+  },
+  "faqs": [
+   {
+    "q": "What treatments do you offer?",
+    "a": "Ayurvedic consultation with the doctor, Panchakarma therapies, and Keshayurved hair and scalp treatment."
+   },
+   {
+    "q": "Do you treat hair problems?",
+    "a": "Yes. Keshayurved hair and scalp treatment, after the doctor sees you."
+   }
+  ],
+  "agents": {
+   "intake-clinic": {},
+   "enquiry-generic": {}
+  }
+ }
+]
