@@ -420,6 +420,14 @@ def is_verified(meta: dict[str, Any] | None) -> bool:
     return verification_status(meta) == "verified"
 
 
+def held_place(meta: dict[str, Any] | None) -> str:
+    """The Google place this business holds for its approved owner, or ""."""
+    if not is_verified(meta):
+        return ""
+    biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
+    return str(biz.get("place_id") or "")
+
+
 class VerifyStartRequest(BaseModel):
     contact_email: str
 
@@ -619,12 +627,7 @@ def _place_taken(place_id: str) -> bool:
 
     if not place_id or place_id.startswith("manual:"):
         return False
-    for tid in _list_tenant_ids():
-        meta = _load_meta(tid) or {}
-        biz = meta.get("business") if isinstance(meta.get("business"), dict) else {}
-        if biz.get("place_id") == place_id and verification_status(meta) == "verified":
-            return True
-    return False
+    return any(held_place(_load_meta(tid)) == place_id for tid in _list_tenant_ids())
 
 
 def hmac_compare(a: str, b: str) -> bool:
