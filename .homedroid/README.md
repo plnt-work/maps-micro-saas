@@ -28,7 +28,7 @@ Needed:
 | `PLNT_CLOUD_PUBLIC_URL` | `https://chat.plnt.work` |
 | `CORS_ORIGINS` | `https://chat.plnt.work` |
 | `PLNT_CLOUD_SESSION_SECRET` | a new long random text, not the one on your laptop |
-| `PLNT_CLOUD_OPERATORS` | the Google email you approve claims with |
+| `PLNT_CLOUD_OPERATORS` | the Google emails that approve claims and show the samples, comma separated |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Google sign in |
 | `PLNT_CLOUD_PLACES_KEY` | finding a business on Google Maps |
 | `VITE_GOOGLE_MAPS_KEY` | the map in the browser; read at build time |
@@ -52,9 +52,15 @@ Never on the phone: `PLNT_CLOUD_DEV_OPEN`, `PLNT_CLOUD_DEV_OTP`, Stripe keys.
 
 On every start, `seed.py` adds what is missing and leaves the rest alone:
 
-- **Sanjeevani Acupressure Clinic**, the sample business from the laptop, owned by
-  the first address in `PLNT_CLOUD_OPERATORS`. It is approved; its page opens at
-  `/sanjeevani`, and **Go live** on its dashboard puts it on the map.
+- **Samples**: Sanjeevani Acupressure Clinic from the laptop and three made up shops
+  in Kothrud (`samples.json`), marked Sample, on the map and taking bookings.
+- **Demos** (`demos.json`): a sample of the page of a real business we show plnt
+  to, built from its Google listing, so it needs `PLNT_CLOUD_PLACES_KEY`. It does
+  not hold the place: the business can still claim it, and once their own page is
+  live it takes the pin. Reva Ayurved in Jalgaon opens at `/reva-ayurved`.
+- Every sample is owned by the first address in `PLNT_CLOUD_OPERATORS`, and every
+  other address there is added to its people, so each of you sees its bookings at
+  `/business`. An address added later gets them at the next start.
 - **Real places from Google Maps** (the ones in `scripts/demo_seed.py`), on the map
   as businesses that have not joined: no Verified owner, no booking or chat, and an
   invitation to claim the page. They need `PLNT_CLOUD_PLACES_KEY`.
