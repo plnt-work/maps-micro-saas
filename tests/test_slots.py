@@ -413,12 +413,15 @@ def test_the_owner_still_has_the_paused_day_for_walk_ins(home, monkeypatch):
     assert slot_capacity(TID, T10, owner=True) == 1
     app = FastAPI()
     app.include_router(router)
-    times = lambda c: c.get(f"/v1/tenants/{TID}/slots", params={"date": DAY}).json()["slots"]  # noqa: E731
+    times = lambda c, **q: c.get(f"/v1/tenants/{TID}/slots", params={"date": DAY, **q}).json()["slots"]  # noqa: E731
     owner, someone = TestClient(app), TestClient(app)
     owner.cookies.set(SESSION_COOKIE, make_session_cookie("owner@clinic.test"))
     someone.cookies.set(SESSION_COOKIE, make_session_cookie("someone@else.test"))
-    assert len(times(owner)) == 12
-    assert times(someone) == [] and times(TestClient(app)) == []
+    assert len(times(owner, owner=1)) == 12
+    # Their own page shows them what customers see: times there would read as
+    # a switch that did nothing.
+    assert times(owner) == []
+    assert times(someone, owner=1) == [] and times(TestClient(app), owner=1) == []
 
 
 def test_the_chat_takes_today_from_the_business_clock(home):
