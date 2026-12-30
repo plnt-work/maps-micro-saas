@@ -1,6 +1,7 @@
 /**
  * Small hooks the customer screens share: the screen's size class and
- * height, a toast that clears itself, and speaking instead of typing.
+ * height, a toast that clears itself, speaking instead of typing, and a
+ * finger's speed for the sheets it drags.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -113,4 +114,92 @@ export function useBack(): (to: string) => void {
     if ((state as { back?: boolean } | null)?.back) nav(-1);
     else nav(to, { replace: true });
   };
+}
+
+/** How far past the finger a release at `v` px/s carries on, by Apple's
+ *  projection from Designing Fluid Interfaces, at its scroll rate. */
+export const project = (v: number, rate = 0.998) => ((v / 1000) * rate) / (1 - rate);
+
+/** The speed of the finger in px/s, from its last moves; positive is down. */
+export function useSpeed() {
+  const pts = useRef<{ y: number; t: number }[]>([]);
+  return {
+    reset: () => { pts.current = []; },
+    add: (y: number) => {
+      const t = performance.now();
+      pts.current = [...pts.current.filter((p) => t - p.t < 100), { y, t }];
+    },
+    get: () => {
+      const p = pts.current;
+      if (p.length < 2) return 0;
+      const a = p[0], b = p[p.length - 1];
+      return b.t > a.t ? ((b.y - a.y) / (b.t - a.t)) * 1000 : 0;
+    },
+  };
+}
+
+/**
+ * A bottom sheet that a finger can pull down to close: it follows the finger
+ * from its grab bar and title, and closes when the release, carried on by
+ * its speed, ends past a quarter of its height; short of that it settles back.
+ * Every close (the X, the dimmed map behind it) slides it out the way it came
+ * in and fades the dim, then calls `onClose`. A mouse does not drag it.
+ *
+ * It moves the sheet with `translate`, not `transform`, because the sheet's
+ * own entrance animation holds `transform` after it ends.
+ */
+export function useSwipeClose(onClose: () => void) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
+  const start = useRef<{ y: number; id: number; on: boolean } | null>(null);
+  const speed = useSpeed();
+  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const at = () => parseFloat((sheet.current?.style.translate ?? "").split(" ")[1] ?? "0") || 0;
+  const slide = (to: number, ms: number, then?: () => void) => {
+    const el = sheet.current;
+    if (!el) return then?.();
+    const run = el.animate([{ translate: `0 ${at()}px` }, { translate: `0 ${to}px` }],
+      { duration: reduce() ? 0 : ms, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" });
+    run.onfinish = () => {
+      el.style.translate = `0 ${to}px`;
+      run.cancel();
+      then?.();
+    };
+  };
+  const close = () => {
+    const h = sheet.current?.offsetHeight ?? 0;
+    scrim.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reduce() ? 0 : 200, fill: "forwards" });
+    slide(h, 240, onClose);
+  };
+  const zone = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse") return;
+      start.current = { y: e.clientY, id: e.pointerId, on: false };
+      speed.reset();
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const s = start.current;
+      const el = sheet.current;
+      if (!s || !el) return;
+      const dy = e.clientY - s.y;
+      // A tap on the X or the back arrow stays a tap until the finger travels.
+      if (!s.on && Math.abs(dy) < 8) return;
+      if (!s.on) {
+        s.on = true;
+        (e.currentTarget as HTMLElement).setPointerCapture(s.id);
+      }
+      speed.add(e.clientY);
+      // Up past where it rests, it gives a little and no more.
+      el.style.translate = `0 ${dy >= 0 ? dy : -Math.sqrt(-dy) * 2}px`;
+    },
+    onPointerUp: () => {
+      const s = start.current;
+      start.current = null;
+      if (!s?.on) return;
+      const h = sheet.current?.offsetHeight ?? 0;
+      if (at() + project(speed.get()) > h / 4) close();
+      else slide(0, 320);
+    },
+  };
+  return { sheet, scrim, zone: { ...zone, onPointerCancel: zone.onPointerUp }, close };
 }
