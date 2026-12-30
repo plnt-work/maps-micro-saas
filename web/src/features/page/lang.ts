@@ -242,6 +242,17 @@ export const WORDS = {
   notOnPlnt: { en: "This page is not on plnt.", hi: "यह पेज plnt पर नहीं है।", mr: "हे पान plnt वर नाही." },
   toMap: { en: "See shops on the map", hi: "नक्शे पर दुकानें देखें", mr: "नकाशावर दुकाने पहा" },
   pageFailed: { en: "The page did not load.", hi: "पेज नहीं खुल पाया।", mr: "पान उघडले नाही." },
+  posterScan: {
+    en: "Scan with your phone camera to book a time or ask a question.",
+    hi: "समय बुक करने या कुछ पूछने के लिए फ़ोन के कैमरे से स्कैन करें।",
+    mr: "वेळ बुक करण्यासाठी किंवा काही विचारण्यासाठी फोनच्या कॅमेऱ्याने स्कॅन करा.",
+  },
+  posterScanAsk: {
+    en: "Scan with your phone camera to see our page and ask a question.",
+    hi: "हमारा पेज देखने और कुछ पूछने के लिए फ़ोन के कैमरे से स्कैन करें।",
+    mr: "आमचे पान पाहण्यासाठी आणि काही विचारण्यासाठी फोनच्या कॅमेऱ्याने स्कॅन करा.",
+  },
+  posterPrint: { en: "Print", hi: "प्रिंट करें", mr: "प्रिंट करा" },
   // ── booking ──
   visitWord: { en: "Visit", hi: "विज़िट", mr: "भेट" },
   doneWord: { en: "Done", hi: "हो गया", mr: "झाले" },

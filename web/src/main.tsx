@@ -6,6 +6,7 @@ import { TooltipProvider } from "@radix-ui/react-tooltip";
 
 import Home from "./features/map/Home";
 import ShopAsk from "./features/page/ShopPage";
+import Poster from "./features/page/Poster";
 import Visits from "./features/chat/Visits";
 import OwnerApp from "./features/owner/OwnerApp";
 import Today from "./features/owner/Today";
@@ -76,6 +77,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             {/* A business's own link: example.com/sanjeevani, with its booking
                 sheet and its chat at /book and /ask. */}
             <Route path=":slug/ask" element={<ShopAsk />} />
+            <Route path=":slug/poster" element={<Poster />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
