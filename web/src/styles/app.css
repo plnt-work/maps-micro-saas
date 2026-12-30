@@ -254,6 +254,8 @@
 .poster-tools { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 @media print {
   @page { size: A5 portrait; margin: 12mm; }
+  /* the page's full height rule pushed a blank second sheet out of the printer */
+  html, body, #root { height: auto; }
   .p.screen.poster { position: static; height: auto; overflow: visible; background: #FFFFFF; padding: 0; }
   .poster-sheet { width: 100%; box-shadow: none; border-radius: 0; padding: 0; }
   .poster-code { width: 90mm; }
