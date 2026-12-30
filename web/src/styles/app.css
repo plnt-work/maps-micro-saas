@@ -168,6 +168,15 @@
 .owner .tabbar { position: fixed; left: max(14px, calc(50% - 266px)); right: max(14px, calc(50% - 266px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
 .owner > .edge-bottom { position: fixed; left: 0; right: 0; z-index: 7; height: 130px; pointer-events: none; }
 .tab { text-decoration: none; }
+/* the person button: over the title row on a phone, the sidebar's foot on a laptop */
+.o-me { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 18px); right: max(16px, calc(50% - 264px)); z-index: 8; width: 44px; height: 44px; }
+.o-me .av { width: 34px; height: 34px; }
+.owner .o-head, .owner .owner-col > .n-head { padding-right: 56px; }
+.owner .o-head .seg > button { white-space: nowrap; }
+.owner .owner-col > .n-head:first-child { padding-top: 14px; padding-bottom: 14px; }
+.n-user { width: 100%; min-height: 48px; border-radius: 12px; text-align: left; transition: background-color 140ms ease; }
+@media (hover: hover) and (pointer: fine) { .n-user:hover { background: var(--fill); } }
+.acct.above { top: auto; right: auto; left: 12px; bottom: 74px; transform-origin: bottom left; }
 .o-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); z-index: 21; max-height: calc(100dvh - 56px); border-radius: 34px; display: flex; flex-direction: column; overflow: hidden; animation: p-sheet-up 500ms var(--ease-drawer) both; }
 .o-sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
 @media (min-width: 768px) {

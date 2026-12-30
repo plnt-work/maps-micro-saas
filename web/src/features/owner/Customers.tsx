@@ -73,7 +73,7 @@ export default function Customers() {
           <div className="d-hd"><p><span className="d-title" id="h-cu">{q ? "Found" : "Everyone"}</span><span className="d-mut">{rows.length}</span></p></div>
           <table className="t">
             <thead>
-              <tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Visits</th><th scope="col">Last visit</th><th scope="col">Next visit</th></tr>
+              <tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Visits</th><th scope="col" className="hide-narrow">Last visit</th><th scope="col" className="hide-narrow">Next visit</th></tr>
             </thead>
             <tbody>
               {rows.map((u) => {
@@ -89,8 +89,8 @@ export default function Customers() {
                     </th>
                     <td className="d-mut">{u.phone ? phoneWords(u.phone) : ""}</td>
                     <td>{all.filter((b) => b.status !== "cancelled").length}</td>
-                    <td className="d-mut">{last ? dayOf(last.slot) : ""}</td>
-                    <td>{next ? `${dayOf(next.slot)}, ${clock(minuteOf(next.slot))}` : ""}</td>
+                    <td className="d-mut hide-narrow">{last ? dayOf(last.slot) : ""}</td>
+                    <td className="hide-narrow">{next ? `${dayOf(next.slot)}, ${clock(minuteOf(next.slot))}` : ""}</td>
                   </tr>
                 );
               })}
