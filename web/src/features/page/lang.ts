@@ -361,6 +361,7 @@ export const WORDS = {
   },
   cancelledToast: { en: "Cancelled. {name} is told", hi: "रद्द हो गया। {name} को बता दिया", mr: "रद्द झाले. {name} ला कळवले" },
   bookAgain: { en: "Book again", hi: "फिर बुक करें", mr: "पुन्हा बुक करा" },
+  reviewGoogle: { en: "Review on Google", hi: "Google पर रिव्यू लिखें", mr: "Google वर रिव्ह्यू लिहा" },
   bookingsCome: {
     en: "Bookings made on any plnt page come here.",
     hi: "किसी भी plnt पेज पर की गई बुकिंग यहाँ आती हैं।",

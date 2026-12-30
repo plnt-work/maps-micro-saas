@@ -16,7 +16,7 @@ import { Ico } from "@/features/map/icons";
 import { IN_APP, useBack, useToast } from "@/features/map/hooks";
 import { clockOf, dayLong, say, useLang, type Lang } from "@/features/page/lang";
 import { readMe } from "@/features/page/me";
-import { directionsHref } from "@/features/page/rules";
+import { directionsHref, reviewHref } from "@/features/page/rules";
 import { cancelReservation, getReservations, type Reservation } from "@/lib/api/reservations";
 
 function whenWords(lang: Lang, iso: string): string {
@@ -56,6 +56,7 @@ export default function Visits() {
     const what = [r.service, r.payment_status === "paid" ? say(lang, "depositPaid") : r.status === "pending_payment" ? say(lang, "depositUnpaid") : ""].filter(Boolean).join(". ");
     const place = { lat: r.lat ?? undefined, lng: r.lng ?? undefined, id: r.place_id, name: r.business_name, address: r.address ?? "" };
     const isAsking = asking === r.booking_id;
+    const review = reviewHref(r);
     return (
       <div key={r.booking_id} className="group" style={{ background: "var(--bg)" }}>
         <div className="line" style={{ alignItems: "flex-start", paddingTop: 12, paddingBottom: 12 }}>
@@ -94,7 +95,10 @@ export default function Visits() {
           </div>
         )}
         {!r.upcoming && (
-          <div style={{ padding: "0 0 12px" }}><Link className="d-link" to={`/${r.tenant_id}/book`} state={IN_APP}>{say(lang, "bookAgain")}</Link></div>
+          <div style={{ padding: "0 0 12px", display: "flex", gap: 18 }}>
+            <Link className="d-link" to={`/${r.tenant_id}/book`} state={IN_APP}>{say(lang, "bookAgain")}</Link>
+            {review && <a className="d-link" href={review} target="_blank" rel="noreferrer">{say(lang, "reviewGoogle")}</a>}
+          </div>
         )}
       </div>
     );

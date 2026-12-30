@@ -61,6 +61,13 @@ export function directionsHref(b: StorefrontBusiness): string {
   return `https://www.google.com/maps/dir/?${p.toString()}`;
 }
 
+/** Google's own form for reviewing the place, for a visit that happened; ""
+ *  for one still ahead, cancelled, missed, or a business not on Google. */
+export function reviewHref(r: { upcoming: boolean; status: string; place_id?: string }): string {
+  if (r.upcoming || r.status !== "confirmed" || !onGoogle(r.place_id)) return "";
+  return `https://search.google.com/local/writereview?placeid=${encodeURIComponent(r.place_id)}`;
+}
+
 /** A sign colour's name as words: "bottle-green" → "Bottle green". */
 export function colourName(key: string): string {
   const words = key.replace(/-/g, " ");
