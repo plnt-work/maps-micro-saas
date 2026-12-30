@@ -70,6 +70,8 @@
 @keyframes p-sheet-up { from { transform: translateY(100%); } }
 .modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .modal-head { display: flex; align-items: flex-start; gap: 8px; padding: 4px 12px 10px 20px; }
+/* the booking chat names the shop on one line, as a chat does */
+.modal-head .t-head.one { padding-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The foot is the sheet's last row, not a layer over its body: the body
    scrolls above it and nothing hides behind it. */
 .modal-foot { flex: none; margin: 0 10px calc(env(safe-area-inset-bottom, 0px) + 10px); padding: 10px 10px 12px; border-radius: 32px; display: flex; flex-direction: column; gap: 8px; }

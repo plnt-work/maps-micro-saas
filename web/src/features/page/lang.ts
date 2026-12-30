@@ -232,6 +232,7 @@ export const WORDS = {
   payThere: { en: "You pay there. Nothing to pay now.", hi: "भुगतान वहीं करें। अभी कुछ नहीं देना है।", mr: "पैसे तिथेच द्या. आत्ता काही भरायचे नाही." },
   alsoClosed: { en: "Also closed on {dates}.", hi: "{dates} को भी बंद।", mr: "{dates} रोजी देखील बंद." },
   askElse: { en: "Ask {name} something else", hi: "{name} से कुछ और पूछें", mr: "{name} ला आणखी काही विचारा" },
+  askShop: { en: "Ask {name} a question", hi: "{name} से कुछ पूछें", mr: "{name} ला काही विचारा" },
   answersFrom: {
     en: "Answers come from this page, or from {name} itself.",
     hi: "जवाब इसी पेज से, या खुद {name} से आते हैं।",
