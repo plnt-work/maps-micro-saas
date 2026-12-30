@@ -284,9 +284,9 @@ export const WORDS = {
     mr: "तुमचा फोन नंबर? तो फक्त {name} ला दिसेल, या भेटीबद्दल संपर्क साधण्यासाठी.",
   },
   phoneShort: {
-    en: "That number looks short. Send it with all the digits.",
-    hi: "यह नंबर अधूरा लग रहा है। पूरे अंकों के साथ भेजें।",
-    mr: "हा नंबर अपूर्ण वाटतो. सर्व अंकांसह पाठवा.",
+    en: "Check the number and send it again. After +91 it has 10 digits.",
+    hi: "नंबर जाँचकर फिर से भेजें। +91 के बाद 10 अंक होते हैं।",
+    mr: "नंबर तपासून पुन्हा पाठवा. +91 नंतर 10 अंक असतात.",
   },
   bookingForMe: { en: "Booking for {name}, {phone}.", hi: "{name}, {phone} के लिए बुकिंग।", mr: "{name}, {phone} यांच्यासाठी बुकिंग." },
   someoneElse: { en: "Someone else", hi: "किसी और के लिए", mr: "दुसऱ्या कोणासाठी" },
