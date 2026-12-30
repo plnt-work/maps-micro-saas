@@ -23,7 +23,7 @@ import { addDays, format } from "date-fns";
 import DepositCard, { type DepositAction } from "@/features/chat/DepositCard";
 import type { TimelineItem, useWsChat } from "@/features/chat/useWsChat";
 import { Ico } from "@/features/map/icons";
-import { useBack, useSpeech } from "@/features/map/hooks";
+import { useBack, useSpeech, useSwipeClose } from "@/features/map/hooks";
 import { areaOf } from "@/features/map/look";
 import { moveReservation } from "@/lib/api/reservations";
 import type { StorefrontAgent, StorefrontBusiness } from "@/lib/api/storefront";
@@ -206,6 +206,7 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
   const dayShort = `${weekdayShort(lang, day)} ${day.getDate()}`;
   const back = useBack();
   const close = () => back(moving ? "/bookings" : `/${tenantId}`);
+  const { sheet, scrim, zone, close: slideOut } = useSwipeClose(close);
 
   const send = () => {
     if (!slot || !agent || !who) return;
@@ -255,8 +256,9 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
 
   return (
     <>
-      <div className="modal-scrim" onClick={close} />
-      <div className="p modal" role="dialog" aria-modal="true" aria-labelledby="book-title">
+      <div className="modal-scrim" ref={scrim} onClick={slideOut} />
+      <div className="p modal" ref={sheet} role="dialog" aria-modal="true" aria-labelledby="book-title">
+        <div className="sw-zone" {...zone}>
         <div className="grab" />
         <div className="modal-head">
           {chatting && (
@@ -268,9 +270,10 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
             <h1 className="t-title" id="book-title">{title}</h1>
             <p className="t-sub">{sub}</p>
           </div>
-          <button className="ibtn" type="button" aria-label={say(lang, "cancel")} onClick={close}>
+          <button className="ibtn" type="button" aria-label={say(lang, "cancel")} onClick={slideOut}>
             <span className="close-dot"><Ico name="close" size={14} sw={2.8} /></span>
           </button>
+        </div>
         </div>
 
         {confirmed ? (
