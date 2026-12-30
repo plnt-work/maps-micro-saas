@@ -20,6 +20,7 @@ import { useStorefront } from "@/lib/queries/storefront";
 import { LogoMark } from "@/components/Logo";
 import Account from "@/features/map/Account";
 import { DotButton, Ico, type IconName } from "@/features/map/icons";
+import { useSwipeClose } from "@/features/map/hooks";
 import { areaOf } from "@/features/map/look";
 
 import { initials, useChats, useDesk, type Owner } from "./owner";
@@ -173,22 +174,26 @@ function Side({ tenantId, keep }: Owner) {
  *  close. On a laptop the same content is a card in the screen's side column. */
 export function Sheet({ title, sub, onClose, children }: { title: string; sub?: string; onClose: () => void; children: ReactNode }) {
   const desk = useDesk();
+  const { sheet, scrim, zone, close: slideOut } = useSwipeClose(onClose);
   const head = (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <h2 className={desk ? "d-title" : "t-title"}>{title}</h2>
         {sub && <p className={desk ? "d-mut" : "t-sub"}>{sub}</p>}
       </div>
-      <div style={{ margin: "-6px -8px 0 0" }}><DotButton onClick={onClose} /></div>
+      <div style={{ margin: "-6px -8px 0 0" }}><DotButton onClick={desk ? onClose : slideOut} /></div>
     </div>
   );
   if (desk) return <section className="d-card d-pad" aria-label={title}>{head}{children}</section>;
   return (
     <>
-      <div className="modal-scrim" onClick={onClose} />
-      <div className="p o-sheet glass thick" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="grab" />
-        <div className="o-sheet-body">{head}{children}</div>
+      <div className="modal-scrim" ref={scrim} onClick={slideOut} />
+      <div className="p o-sheet glass thick" ref={sheet} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sw-zone" {...zone}>
+          <div className="grab" />
+          <div style={{ padding: "4px 18px 10px" }}>{head}</div>
+        </div>
+        <div className="o-sheet-body">{children}</div>
       </div>
     </>
   );

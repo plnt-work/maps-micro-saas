@@ -67,6 +67,8 @@
 /* ===== sheets over a page or the map: booking, your bookings ===== */
 .modal-scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.35); animation: p-fade 260ms ease both; }
 .modal { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 52px); bottom: 0; z-index: 21; background: var(--surface); border-radius: 34px 34px 0 0; display: flex; flex-direction: column; overflow: hidden; animation: p-sheet-up 500ms var(--ease-drawer) both; }
+/* where a finger pulls a sheet down: its grab bar and title */
+.sw-zone { flex: none; touch-action: none; }
 @keyframes p-sheet-up { from { transform: translateY(100%); } }
 .modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .modal-head { display: flex; align-items: flex-start; gap: 8px; padding: 4px 12px 10px 20px; }
