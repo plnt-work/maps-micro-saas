@@ -210,8 +210,13 @@ def test_a_booking_from_the_page_comes_with_a_number_to_ring(home):
     refused = "Please give a phone number the business can reach you on"
     assert asked("+91 98765-43210") == ("+919876543210", "")
     assert asked("(020) 2543 1234") == ("02025431234", "")
+    assert asked("0091 98765 43210") == ("00919876543210", "")
     for not_a_number in (None, "", "call me", "12345", "9" * 16, "98765x43210", 9876543210):
         assert asked(not_a_number) == ("", refused), not_a_number
+    # With India's code, ten digits follow it: one short, one too many, and
+    # a city code's 0 kept after +91 would never ring or reach WhatsApp.
+    for wrong in ("+91896434554", "+91 98765 432101", "+91 020 2543 1234", "0091 98765 4321"):
+        assert asked(wrong) == ("", refused), wrong
 
 
 def test_a_booking_is_for_as_many_people_as_the_place_takes(home):
