@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { openLine, openParts, weekRows } from "./hours.ts";
-import { actionBlocked, closedOn, partOf, phoneOk, sectionEmpty } from "./rules.ts";
+import { actionBlocked, closedOn, partOf, phoneOk, reviewHref, sectionEmpty } from "./rules.ts";
 import type { PageAction } from "./types.ts";
 
 const day = (d: number, h: number, m = 0) => ({ day: d, hour: h, minute: m });
@@ -130,4 +130,17 @@ test("the chat takes the phone numbers the server takes, and no others", () => {
   for (const no of ["", "call me", "12345", "9".repeat(16), "98765x43210", "+91"]) assert.equal(phoneOk(no), false, no);
   // With India's code: one digit short, one too many, and the 0 of a city code kept.
   for (const no of ["+91896434554", "+91 98765 432101", "+91 020 2543 1234", "0091 98765 4321"]) assert.equal(phoneOk(no), false, no);
+});
+
+test("a visit that happened offers Google's review form for that place, and nothing else does", () => {
+  const went = { upcoming: false, status: "confirmed", place_id: "ChIJ9a+b" };
+  assert.equal(reviewHref(went), "https://search.google.com/local/writereview?placeid=ChIJ9a%2Bb");
+  assert.equal(reviewHref({ ...went, upcoming: true }), "");
+  assert.equal(reviewHref({ ...went, status: "cancelled" }), "");
+  assert.equal(reviewHref({ ...went, status: "no_show" }), "");
+  assert.equal(reviewHref({ ...went, status: "pending_payment" }), "");
+  assert.equal(reviewHref({ ...went, place_id: "" }), "");
+  assert.equal(reviewHref({ ...went, place_id: "manual:abc" }), "");
+  // A sample made of a real place has that place's id; the visit never reached it.
+  assert.equal(reviewHref({ ...went, sample: true }), "");
 });

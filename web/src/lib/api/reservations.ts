@@ -23,6 +23,9 @@ export interface Reservation {
   lat?: number | null;
   lng?: number | null;
   place_id?: string;
+  /** A sample shop for trying plnt: its place id is a real business's, and
+   *  the booking never reached it. */
+  sample?: boolean;
   deposit_cents?: number | null;
   payment_status?: string | null;
   currency?: string | null;

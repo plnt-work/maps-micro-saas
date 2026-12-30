@@ -49,13 +49,24 @@ export function sectionEmpty(s: PageSection, b: StorefrontBusiness): boolean {
   }
 }
 
+/** A Google place id, not the stand in a manual claim or a tenant gets. */
+function onGoogle(id?: string): id is string {
+  return !!id && !id.startsWith("tenant:") && !id.startsWith("manual:");
+}
+
 export function directionsHref(b: StorefrontBusiness): string {
   const p = new URLSearchParams({ api: "1", destination: `${b.lat},${b.lng}` });
   // A Google place id sends Maps to the place itself; a manual claim has none.
-  if (b.id && !b.id.startsWith("tenant:") && !b.id.startsWith("manual:")) {
-    p.set("destination_place_id", b.id);
-  }
+  if (onGoogle(b.id)) p.set("destination_place_id", b.id);
   return `https://www.google.com/maps/dir/?${p.toString()}`;
+}
+
+/** Google's own form for reviewing the place, for a visit that happened; ""
+ *  for one still ahead, cancelled, missed, at a sample shop, or a business
+ *  not on Google. */
+export function reviewHref(r: { upcoming: boolean; status: string; place_id?: string; sample?: boolean }): string {
+  if (r.upcoming || r.sample || r.status !== "confirmed" || !onGoogle(r.place_id)) return "";
+  return `https://search.google.com/local/writereview?placeid=${encodeURIComponent(r.place_id)}`;
 }
 
 /** A sign colour's name as words: "bottle-green" → "Bottle green". */
