@@ -402,7 +402,7 @@ def add_booking(tid: str, body: BookingAdd) -> dict[str, Any]:
             party_size=body.party_size or None, customer_name=name, customer_phone=phone or None,
             notes="\n".join(filter(None, [f"For: {service}" if service else "", note])) or None,
             vertical=str((_catalog_entry(slugs[0]) or {}).get("vertical") or "").split(",")[0] if slugs else None,
-            capacity=slot_capacity(tid, body.slot),
+            capacity=slot_capacity(tid, body.slot, owner=True),
         )
     except SlotFull as e:
         raise HTTPException(409, _FULL) from e
@@ -418,7 +418,7 @@ def cancel_booking(tid: str, bid: str) -> dict[str, Any]:
     return cancel(tid, _standing_booking(tid, bid), by="business")
 
 
-async def move_to(tid: str, b, slot: str) -> str:
+async def move_to(tid: str, b, slot: str, *, owner: bool) -> str:
     """Move a standing booking to a free time and set its reminder again for
     the new time. The owner's Move and the customer's Change time both come
     through here; each tells the other side in its own way. Returns the
@@ -429,7 +429,7 @@ async def move_to(tid: str, b, slot: str) -> str:
     from workflows.bookings_store import SlotFull, bookings_for
 
     try:
-        moved = bookings_for(tid).move(b.booking_id, slot, capacity=slot_capacity(tid, slot))
+        moved = bookings_for(tid).move(b.booking_id, slot, capacity=slot_capacity(tid, slot, owner=owner))
     except SlotFull as e:
         raise HTTPException(409, _FULL) from e
     if moved == "not_standing":
@@ -451,7 +451,7 @@ async def move_booking(tid: str, bid: str, body: BookingMove) -> dict[str, Any]:
     from workflows.bookings_store import bookings_for
 
     b = _standing_booking(tid, bid)
-    name = await move_to(tid, b, body.slot)
+    name = await move_to(tid, b, body.slot, owner=True)
     if b.customer_email and body.slot != b.slot:
         email.send_email(
             to=b.customer_email,
@@ -792,6 +792,9 @@ class BusinessPatch(BaseModel):
     tz: str | None = None
     # Days it is closed and takes no bookings ("2026-12-25").
     closed_dates: list[str] | None = None
+    # A day it is open but takes no more bookings ("2026-12-30"); "" takes
+    # bookings again.
+    paused_on: str | None = None
     # The week's opening hours as an owner sets them: day → [[from, until]],
     # times as "HH:MM". Kept on the profile in Google's shape (`hours`).
     open_hours: dict[str, list[list[str]]] | None = None
@@ -841,12 +844,22 @@ class BusinessPatch(BaseModel):
             date.fromisoformat(d)  # raises ValueError on anything that is not a day
         return sorted(set(v))
 
+    @field_validator("paused_on")
+    @classmethod
+    def _a_day_or_none(cls, v: str | None) -> str | None:
+        from datetime import date
+
+        if v:
+            date.fromisoformat(v)
+        return v
+
 
 # Merchant-editable profile fields (the Google-owned rating/photos are never
 # stored, so they're not patchable here).
 _BUSINESS_PATCH_FIELDS = (
     "lat", "lng", "address", "name", "category",
     "phone", "website", "summary", "price_level", "hours", "tz", "closed_dates",
+    "paused_on",
 )
 
 
@@ -884,6 +897,7 @@ def get_business(tid: str) -> dict[str, Any]:
         "open_hours": _hours_from_profile(biz),
         "tz": clock.zone_of(meta).key,
         "closed_dates": closed_dates(biz),
+        "paused_on": biz.get("paused_on") or "",
         # Go-live gate: a claimed business is a draft until the merchant
         # publishes it. Only published tenants appear in public map discovery.
         "published": bool(meta.get("published")),

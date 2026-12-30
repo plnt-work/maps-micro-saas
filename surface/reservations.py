@@ -244,7 +244,7 @@ async def move_reservation(
     user_id, email = _caller(request)
     if not _owns(b, user_id, email):
         raise HTTPException(403, "this booking was made from another browser or account")
-    await move_to(tenant_id, b, body.slot)
+    await move_to(tenant_id, b, body.slot, owner=False)
     if body.slot != b.slot:
         who = b.customer_name or "A customer"
         feed_append(

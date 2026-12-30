@@ -412,6 +412,7 @@ def party_range(slug: str, config: dict[str, Any]) -> list[int] | None:
 
 def day_slots(
     tenant_id: str, slug: str, date_iso: str, *, party_size: int = 2, service_name: str = "",
+    owner: bool = False,
 ) -> dict[str, Any]:
     """One day's slots for a tenant's booking agent and the places left in each.
 
@@ -444,7 +445,9 @@ def day_slots(
     elif hours and not config.get("open_hours"):
         step = config.get("turn_minutes") or _PROFILE_STEP.get(slug) or schedule.get("turn_minutes") or 60
         schedule = {**schedule, "open_hours": hours, "turn_minutes": int(step)}
-    schedule = {**schedule, "closed_dates": closed_dates(biz)}
+    # A day the owner stopped taking bookings on still has times for the
+    # owner's own walk ins; customers see none.
+    schedule = {**schedule, "closed_dates": closed_dates(biz) if owner else no_booking_dates(biz)}
     # Booking policy the merchant configured — carried to the saga at confirm.
     # A deposit is a promise to the customer ("it holds your time"), so none is
     # named while the service has no way to take one. The fee is the one the
@@ -484,7 +487,15 @@ def closed_dates(business: dict[str, Any]) -> list[str]:
     return [str(d) for d in days] if isinstance(days, list) else []
 
 
-def slot_capacity(tenant_id: str, slot: str) -> int | None:
+def no_booking_dates(business: dict[str, Any]) -> list[str]:
+    """The days nothing can be booked: the closed ones, and the day the owner
+    stopped taking bookings on (`paused_on`), open as the business still is
+    for the people already booked and for walk ins."""
+    paused = business.get("paused_on")
+    return closed_dates(business) + ([paused] if isinstance(paused, str) and paused else [])
+
+
+def slot_capacity(tenant_id: str, slot: str, *, owner: bool = False) -> int | None:
     """How many bookings `slot` can take at this tenant, or None when none of
     its booking agents lists that time (then there is nothing to hold it to).
     A time that has passed, or one on a day the business is closed, takes
@@ -494,11 +505,12 @@ def slot_capacity(tenant_id: str, slot: str) -> int | None:
     from workflows.bookings_store import bookings_for
 
     biz = (_load_meta(tenant_id) or {}).get("business")
-    if slot <= clock.now_iso(tenant_id) or slot[:10] in closed_dates(biz if isinstance(biz, dict) else {}):
+    biz = biz if isinstance(biz, dict) else {}
+    if slot <= clock.now_iso(tenant_id) or slot[:10] in (closed_dates(biz) if owner else no_booking_dates(biz)):
         return 0
     held = bookings_for(tenant_id).held_on(slot[:10]).get(slot, 0)
     for slug in booking_slugs(tenant_id):
-        left = day_slots(tenant_id, slug, slot[:10])["left"]
+        left = day_slots(tenant_id, slug, slot[:10], owner=owner)["left"]
         if slot in left:
             return left[slot] + held
     return None
