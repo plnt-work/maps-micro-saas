@@ -184,7 +184,7 @@ def test_a_customer_moves_their_own_booking(home, monkeypatch):
     owner, uid = _browser()
     stranger, _ = _browser()
     _seed("t1", "bk1", uid, customer_name="Meera")
-    monkeypatch.setattr("workflows.activities.slot_capacity", lambda tid, slot: 1)
+    monkeypatch.setattr("workflows.activities.slot_capacity", lambda tid, slot, owner=False: 1)
 
     assert stranger.post("/v1/reservations/t1/bk1/move", json={"slot": "2099-01-01T21:00:00"}).status_code == 403
     assert owner.post("/v1/reservations/t1/bk1/move", json={"slot": "tomorrow"}).status_code == 422

@@ -379,6 +379,51 @@ async def test_a_day_the_business_is_closed_offers_nothing_and_takes_no_booking(
     assert _book("2099-01-06T10:00:00", "asha")["status"] == "confirmed"
 
 
+@pytest.mark.asyncio
+async def test_a_day_the_owner_stops_taking_bookings_on_offers_nothing_until_they_start_again(home):
+    """A busy owner had no way to stop new bookings for the day but to mark
+    it closed, and the page then told customers the business was closed."""
+    _install("intake-clinic")
+    _set_business(paused_on=DAY)
+    assert await _offered("intake-clinic") == []
+    assert _book(T10, "asha")["status"] == "slot_full"
+    from workflows.activities import closed_dates
+    from surface.admin import _load_meta
+    assert closed_dates(_load_meta(TID)["business"]) == []   # the page still shows it open
+    _set_business(paused_on="")
+    assert len(await _offered("intake-clinic")) == 12
+    assert _book(T10, "asha")["status"] == "confirmed"
+
+
+def test_the_owner_still_has_the_paused_day_for_walk_ins(home, monkeypatch):
+    """Stopping bookings turned the owner's own walk ins and moves away as a
+    full time, and their Today screen showed no free times."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.auth_deps import SESSION_COOKIE, make_session_cookie
+    from surface.storefront import router
+    from workflows.activities import slot_capacity
+
+    _install("intake-clinic")
+    _set_business(paused_on=DAY)
+    monkeypatch.setenv("PLNT_CLOUD_SESSION_SECRET", "test-secret")
+    meta = _load_meta(TID)
+    meta["owner_email"] = "owner@clinic.test"
+    _save_meta(TID, meta)
+    assert slot_capacity(TID, T10) == 0
+    assert slot_capacity(TID, T10, owner=True) == 1
+    app = FastAPI()
+    app.include_router(router)
+    times = lambda c, **q: c.get(f"/v1/tenants/{TID}/slots", params={"date": DAY, **q}).json()["slots"]  # noqa: E731
+    owner, someone = TestClient(app), TestClient(app)
+    owner.cookies.set(SESSION_COOKIE, make_session_cookie("owner@clinic.test"))
+    someone.cookies.set(SESSION_COOKIE, make_session_cookie("someone@else.test"))
+    assert len(times(owner, owner=1)) == 12
+    # Their own page shows them what customers see: times there would read as
+    # a switch that did nothing.
+    assert times(owner) == []
+    assert times(someone, owner=1) == [] and times(TestClient(app), owner=1) == []
+
+
 def test_the_chat_takes_today_from_the_business_clock(home):
     from tenancy import clock
     from workflows.session import local_date_iso

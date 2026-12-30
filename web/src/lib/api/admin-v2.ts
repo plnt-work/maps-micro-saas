@@ -624,6 +624,8 @@ export interface Business {
   tz?: string;
   /** Days the business is closed and takes no bookings ("2026-12-25"). */
   closed_dates?: string[];
+  /** A day it is open but takes no more bookings from customers; "" when none. */
+  paused_on?: string;
   /** Go-live gate — false until the merchant publishes; only published
    *  tenants appear in public map discovery. */
   published?: boolean;
@@ -651,6 +653,8 @@ export interface BusinessPatch {
   hours?: Record<string, unknown>;
   open_hours?: Record<string, [string, string][]>;
   closed_dates?: string[];
+  /** "" takes bookings again. */
+  paused_on?: string;
 }
 
 /** The photos an owner has added to their page. */

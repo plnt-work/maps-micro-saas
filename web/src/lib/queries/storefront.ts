@@ -30,12 +30,13 @@ export function useStorefront(tenantId: string | null) {
 /**
  * One day's bookable times. Never from memory: what is free changes with
  * every booking anyone makes, so the times are fetched each time a screen or
- * a day is opened.
+ * a day is opened. The owner's screens ask with `owner`, for the times they
+ * can still fill on a day closed to customers.
  */
-export function useSlots(tenantId: string, agent: string | undefined, date: string, service = "") {
+export function useSlots(tenantId: string, agent: string | undefined, date: string, service = "", owner = false) {
   return useQuery<DaySlots>({
-    queryKey: ["slots", tenantId, agent ?? "", date, service],
-    queryFn: ({ signal }) => getSlots(tenantId, date, agent, signal, service),
+    queryKey: ["slots", tenantId, agent ?? "", date, service, owner],
+    queryFn: ({ signal }) => getSlots(tenantId, date, agent, signal, service, owner),
     staleTime: 0,
     gcTime: 0,
     retry: 1,
