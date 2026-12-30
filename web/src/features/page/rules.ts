@@ -49,12 +49,15 @@ export function sectionEmpty(s: PageSection, b: StorefrontBusiness): boolean {
   }
 }
 
+/** A Google place id, not the stand in a manual claim or a tenant gets. */
+function onGoogle(id?: string): id is string {
+  return !!id && !id.startsWith("tenant:") && !id.startsWith("manual:");
+}
+
 export function directionsHref(b: StorefrontBusiness): string {
   const p = new URLSearchParams({ api: "1", destination: `${b.lat},${b.lng}` });
   // A Google place id sends Maps to the place itself; a manual claim has none.
-  if (b.id && !b.id.startsWith("tenant:") && !b.id.startsWith("manual:")) {
-    p.set("destination_place_id", b.id);
-  }
+  if (onGoogle(b.id)) p.set("destination_place_id", b.id);
   return `https://www.google.com/maps/dir/?${p.toString()}`;
 }
 
