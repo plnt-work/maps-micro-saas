@@ -156,8 +156,10 @@ def mount_web(app: FastAPI) -> None:
     dist = web_dist()
     if dist is None:
         return
-    if (dist / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+    # Every folder of the build (assets/, plnt/ with the map and the chat
+    # wallpaper), so its files are not answered with the page.
+    for folder in sorted(p for p in dist.iterdir() if p.is_dir()):
+        app.mount(f"/{folder.name}", StaticFiles(directory=folder), name=folder.name)
 
     @app.get("/{path:path}", include_in_schema=False)
     def web(path: str) -> Response:
