@@ -69,7 +69,7 @@ export default function Today() {
   const b = store.data?.business;
   const page = store.data?.page;
   const agent = store.data?.agents.find((a) => a.books)?.slug;
-  const slots = useSlots(tenantId, agent, day);
+  const slots = useSlots(tenantId, agent, day, "", true);
   const list = useQuery({ queryKey: ["owner-bookings", tenantId], queryFn: () => listBookings(tenantId), refetchInterval: 60_000 });
   const chats = useChats(tenantId);
 

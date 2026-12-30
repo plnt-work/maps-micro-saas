@@ -135,17 +135,21 @@ export interface DaySlots {
 }
 
 /** `GET /v1/tenants/{tid}/slots?date=YYYY-MM-DD&agent=` (public). Without
- *  `agent` the times are those of the business's first booking agent. */
+ *  `agent` the times are those of the business's first booking agent.
+ *  `owner` asks for the times the people who run the business see: a day
+ *  they stopped taking bookings on still has its times, for their walk ins. */
 export async function getSlots(
   tenantId: string,
   date: string,
   agent?: string,
   signal?: AbortSignal,
   service?: string,
+  owner = false,
 ): Promise<DaySlots> {
   const q = new URLSearchParams({ date });
   if (agent) q.set("agent", agent);
   if (service) q.set("service", service);
+  if (owner) q.set("owner", "1");
   const r = await fetch(`/v1/tenants/${encodeURIComponent(tenantId)}/slots?${q.toString()}`, {
     signal,
     headers: { Accept: "application/json" },

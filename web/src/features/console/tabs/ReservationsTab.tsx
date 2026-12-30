@@ -188,7 +188,7 @@ function OpenBooking({ tenantId, booking: b, onClose }: { tenantId: string; book
   const [asking, setAsking] = useState(false);
   const [date, setDate] = useState(today);
   const [picked, setPicked] = useState<string | null>(null);
-  const slotsQ = useSlots(tenantId, undefined, date);
+  const slotsQ = useSlots(tenantId, undefined, date, "", true);
 
   const name = who(b?.customer_name, b?.customer_email);
   const first = name.split(" ")[0];
@@ -329,7 +329,7 @@ function AddBooking({ tenantId, onClose, onAdded }: { tenantId: string; onClose:
   const [note, setNote] = useState("");
   const [date, setDate] = useState(today);
   const [picked, setPicked] = useState<string | null>(null);
-  const slotsQ = useSlots(tenantId, undefined, date);
+  const slotsQ = useSlots(tenantId, undefined, date, "", true);
   const ready = !!picked && !!name.trim() && !add.isPending;
 
   return (

@@ -42,7 +42,7 @@ export default function Bookings() {
   const list = useQuery({ queryKey: ["owner-bookings", tenantId], queryFn: () => listBookings(tenantId), refetchInterval: 60_000 });
   const store = useStorefront(tenantId);
   const agent = store.data?.agents.find((a) => a.books)?.slug;
-  const slots = useSlots(tenantId, agent, addDay);
+  const slots = useSlots(tenantId, agent, addDay, "", true);
   const services = (store.data?.page?.sections ?? []).flatMap((s) => (s.type === "services" && s.on ? s.data.items.map((i) => i.name) : []));
   const add = useMutation({
     mutationFn: (b: { slot: string; name: string; phone: string; service: string }) => addBooking(tenantId, b),
