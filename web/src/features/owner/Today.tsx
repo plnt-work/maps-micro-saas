@@ -17,6 +17,7 @@ import { format } from "date-fns";
 import {
   addBooking, cancelBooking, listBookings, markVisit, moveBooking, replyInChat, type Booking, type ChatRow,
 } from "@/lib/api/admin-v2";
+import { useBusiness, usePatchBusiness } from "@/lib/queries/admin";
 import { useSlots, useStorefront } from "@/lib/queries/storefront";
 import { clock, dayPeriods } from "@/features/page/hours";
 import { dayLong } from "@/features/page/lang";
@@ -208,6 +209,7 @@ export default function Today() {
             </button>
           </div>
         </section>
+        <PauseToday tenantId={tenantId} day={day} />
         <div className="n-grid">
           <section className="d-card s8" style={{ padding: "8px 8px 12px" }} aria-label="The day">
             <div className="dl dl-head"><span>Time</span><span>Name</span><span>Visit</span><span /></div>
@@ -308,6 +310,8 @@ export default function Today() {
           <span className="kpi-s">{waiting.length ? "waiting" : "none waiting"}</span>
         </button>
       </div>
+
+      <PauseToday tenantId={tenantId} day={day} />
 
       {list.isError && <p className="alert" role="alert" style={{ marginTop: 12 }}>Today could not load. Pull down to try again.</p>}
       {list.isSuccess && visits.length === 0 && (
@@ -480,6 +484,34 @@ function VisitSheet({ b, mode, free, price, past, toMark, busy, onMode, onClose,
 
 /** Adding a visit the business took itself: a walk in, or (from Bookings) a
  *  booking someone rang for, at one of the free times of its day. */
+/** One switch for a day too busy for more: customers stop seeing today's
+ *  times, and the owner's own walk ins and moves still work. Warm while off. */
+function PauseToday({ tenantId, day }: { tenantId: string; day: string }) {
+  const desk = useDesk();
+  const qc = useQueryClient();
+  const biz = useBusiness(tenantId).data;
+  const save = usePatchBusiness(tenantId);
+  if (!biz) return null;
+  const paused = biz.paused_on === day;
+  const flip = () => save.mutate({ paused_on: paused ? "" : day }, {
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["slots", tenantId] }),
+  });
+  return (
+    <section className={desk ? "d-card d-pad" : "card"} aria-label="Bookings today"
+      style={{ marginTop: desk ? 0 : 12, display: "flex", flexDirection: "row", alignItems: "center", gap: 14, ...(paused ? { background: "var(--warn-soft)" } : {}) }}>
+      <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+        <span className={desk ? "d-title" : "t-head"}>Take bookings today</span>
+        <span className={desk ? "d-mut" : "t-sub"} style={paused ? { color: "var(--warn-ink)" } : undefined}>
+          {paused ? "Paused. Customers see no times today. Your walk ins still work." : "Customers can book today's free times."}
+        </span>
+        {save.isError && <span className="t-sub" role="alert" style={{ color: "var(--warn-ink)" }}>That did not save. Try again.</span>}
+      </span>
+      <button className="switch" type="button" role="switch" aria-checked={!paused} aria-label="Take bookings today"
+        disabled={save.isPending} onClick={flip} />
+    </section>
+  );
+}
+
 export function WalkSheet({ free, at, services, busy, onClose, onAdd, title = "Add a walk in", children }: {
   free: number[]; at: number | null; services: string[]; busy: boolean; onClose: () => void;
   onAdd: (m: number, name: string, phone: string, service: string) => void;
