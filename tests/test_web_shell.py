@@ -131,6 +131,9 @@ def test_a_business_cannot_take_one_of_the_apps_screens_as_its_link():
     assert app_routes <= RESERVED_SLUGS
     main_tsx = (Path(__file__).parent.parent / "web" / "src" / "main.tsx").read_text()
     assert set(re.findall(r'<Route path="([a-z-]+)"', main_tsx)) <= RESERVED_SLUGS
+    # A folder of the build answers every path under it: /plnt/ask would be a file.
+    public = Path(__file__).parent.parent / "web" / "public"
+    assert {p.name for p in public.iterdir() if p.is_dir()} <= RESERVED_SLUGS
 
 
 def test_the_privacy_notice_is_told_who_runs_the_site(site, monkeypatch):
