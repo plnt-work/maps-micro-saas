@@ -395,15 +395,30 @@ async def test_a_day_the_owner_stops_taking_bookings_on_offers_nothing_until_the
     assert _book(T10, "asha")["status"] == "confirmed"
 
 
-def test_the_owner_still_has_the_paused_day_for_walk_ins(home):
+def test_the_owner_still_has_the_paused_day_for_walk_ins(home, monkeypatch):
     """Stopping bookings turned the owner's own walk ins and moves away as a
-    full time."""
+    full time, and their Today screen showed no free times."""
+    from surface.admin import _load_meta, _save_meta
+    from surface.auth_deps import SESSION_COOKIE, make_session_cookie
+    from surface.storefront import router
     from workflows.activities import slot_capacity
 
     _install("intake-clinic")
     _set_business(paused_on=DAY)
+    monkeypatch.setenv("PLNT_CLOUD_SESSION_SECRET", "test-secret")
+    meta = _load_meta(TID)
+    meta["owner_email"] = "owner@clinic.test"
+    _save_meta(TID, meta)
     assert slot_capacity(TID, T10) == 0
     assert slot_capacity(TID, T10, owner=True) == 1
+    app = FastAPI()
+    app.include_router(router)
+    times = lambda c: c.get(f"/v1/tenants/{TID}/slots", params={"date": DAY}).json()["slots"]  # noqa: E731
+    owner, someone = TestClient(app), TestClient(app)
+    owner.cookies.set(SESSION_COOKIE, make_session_cookie("owner@clinic.test"))
+    someone.cookies.set(SESSION_COOKIE, make_session_cookie("someone@else.test"))
+    assert len(times(owner)) == 12
+    assert times(someone) == [] and times(TestClient(app)) == []
 
 
 def test_the_chat_takes_today_from_the_business_clock(home):
