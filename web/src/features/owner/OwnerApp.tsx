@@ -7,18 +7,23 @@
  * else the first one this owner has. Who may see it is the server's call:
  * every request goes through the owner gate.
  *
- * Chats carries a count while questions wait for the owner's answer.
+ * Chats carries a count while questions wait for the owner's answer. The
+ * person button (top right on a phone, the account at the sidebar's foot on
+ * a laptop) opens the map's account menu: back to the map, the page, the
+ * other businesses, sign out, and on a phone the screens the tabs leave out.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useMatch, useSearchParams } from "react-router-dom";
 
 import { useOnboardMe } from "@/lib/queries/onboard";
 import { useStorefront } from "@/lib/queries/storefront";
 import { LogoMark } from "@/components/Logo";
+import Account from "@/features/map/Account";
 import { DotButton, Ico, type IconName } from "@/features/map/icons";
+import { useSwipeClose } from "@/features/map/hooks";
 import { areaOf } from "@/features/map/look";
 
-import { initials, useChats, useDesk, type Owner } from "./owner";
+import { initials, useBusinessApp, useChats, useDesk, type Owner } from "./owner";
 
 type Tab = { to: string; label: string; icon: IconName };
 
@@ -44,11 +49,16 @@ export default function OwnerApp() {
   const [params] = useSearchParams();
   const me = useOnboardMe();
   const desk = useDesk();
+  useBusinessApp();
   const asked = params.get("tenant");
   const tenantId = asked || me.data?.tenants[0]?.tenant_id || null;
   const keep = asked ? `?tenant=${encodeURIComponent(asked)}` : "";
   // A conversation covers the whole phone screen, the tab bar with it.
   const inThread = !!useMatch("/business/chats/:sid");
+  // The laptop's screens without a phone layout of their own get the phone's
+  // margins; Settings has its own.
+  const screen = useMatch("/business/:screen")?.params.screen;
+  const wideOnly = screen === "bookings" || screen === "customers" || screen === "helpers";
 
   if (!tenantId) {
     return (
@@ -68,7 +78,7 @@ export default function OwnerApp() {
       <div className="p d desk owner-desk">
         <aside className="n-side">
           <img className="n-map" src="/plnt/side-map.svg" alt="" />
-          <Side tenantId={tenantId} keep={keep} email={me.data?.email ?? ""} />
+          <Side tenantId={tenantId} keep={keep} />
         </aside>
         <main className="n-main">
           <Outlet context={ctx} />
@@ -78,7 +88,8 @@ export default function OwnerApp() {
   }
   return (
     <div className="p screen owner">
-      <Outlet context={ctx} />
+      {wideOnly ? <div className="owner-col"><Outlet context={ctx} /></div> : <Outlet context={ctx} />}
+      {!inThread && <Me tenantId={tenantId} keep={keep} />}
       {!inThread && <Tabs tenantId={tenantId} keep={keep} />}
     </div>
   );
@@ -109,10 +120,27 @@ function Tabs({ tenantId, keep }: Owner) {
   );
 }
 
+/** The person button over an owner's phone screen. */
+function Me({ tenantId, keep }: Owner) {
+  const [open, setOpen] = useState(false);
+  const email = useOnboardMe().data?.email ?? "";
+  return (
+    <>
+      <button className="gbtn glass o-me" type="button" aria-label="Your account" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {email ? <span className="av" aria-hidden>{email.charAt(0).toUpperCase()}</span> : <Ico name="person" size={22} sw={2} />}
+      </button>
+      {open && <Account onClose={() => setOpen(false)} here={{ tenantId, keep, phone: true }} />}
+    </>
+  );
+}
+
 /** The laptop sidebar: the business, every screen, and who is signed in. */
-function Side({ tenantId, keep, email }: Owner & { email: string }) {
+function Side({ tenantId, keep }: Owner) {
+  const [open, setOpen] = useState(false);
+  const email = useOnboardMe().data?.email ?? "";
   const b = useStorefront(tenantId).data?.business;
   return (
+    <>
     <div className="glass thick n-panel">
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "2px 4px" }}>
         <span aria-hidden style={{ width: 36, height: 36, borderRadius: 11, background: "var(--ink)", color: "#FFFFFF", display: "grid", placeItems: "center", flex: "none" }}>
@@ -132,16 +160,14 @@ function Side({ tenantId, keep, email }: Owner & { email: string }) {
           </NavLink>
         ))}
       </nav>
-      {email && (
-        <div className="n-user">
-          <span aria-hidden className="av">{initials(email.split("@")[0].replace(/[._-]+/g, " "))}</span>
-          <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-            <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{email}</span>
-            <span className="d-mut">Owner</span>
-          </span>
-        </div>
-      )}
+      <button className="n-user" type="button" aria-label="Your account" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span aria-hidden className="av">{email ? initials(email.split("@")[0].replace(/[._-]+/g, " ")) : <Ico name="person" size={16} sw={2} />}</span>
+        <span style={{ minWidth: 0, flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{email || "Not signed in"}</span>
+        <Ico name="chevron" size={16} sw={2} style={{ color: "var(--ink-3)", transform: "rotate(180deg)" }} />
+      </button>
     </div>
+    {open && <Account onClose={() => setOpen(false)} here={{ tenantId, keep, phone: false }} />}
+    </>
   );
 }
 
@@ -149,22 +175,26 @@ function Side({ tenantId, keep, email }: Owner & { email: string }) {
  *  close. On a laptop the same content is a card in the screen's side column. */
 export function Sheet({ title, sub, onClose, children }: { title: string; sub?: string; onClose: () => void; children: ReactNode }) {
   const desk = useDesk();
+  const { sheet, scrim, zone, close: slideOut } = useSwipeClose(onClose);
   const head = (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <h2 className={desk ? "d-title" : "t-title"}>{title}</h2>
         {sub && <p className={desk ? "d-mut" : "t-sub"}>{sub}</p>}
       </div>
-      <div style={{ margin: "-6px -8px 0 0" }}><DotButton onClick={onClose} /></div>
+      <div style={{ margin: "-6px -8px 0 0" }}><DotButton onClick={desk ? onClose : slideOut} /></div>
     </div>
   );
   if (desk) return <section className="d-card d-pad" aria-label={title}>{head}{children}</section>;
   return (
     <>
-      <div className="modal-scrim" onClick={onClose} />
-      <div className="p o-sheet glass thick" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="grab" />
-        <div className="o-sheet-body">{head}{children}</div>
+      <div className="modal-scrim" ref={scrim} onClick={slideOut} />
+      <div className="p o-sheet glass thick" ref={sheet} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sw-zone" {...zone}>
+          <div className="grab" />
+          <div style={{ padding: "4px 18px 10px" }}>{head}</div>
+        </div>
+        <div className="o-sheet-body">{children}</div>
       </div>
     </>
   );

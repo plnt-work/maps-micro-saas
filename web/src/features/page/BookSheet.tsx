@@ -16,14 +16,14 @@
  * the first step alone.
  */
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { addDays, format } from "date-fns";
 
 import DepositCard, { type DepositAction } from "@/features/chat/DepositCard";
 import type { TimelineItem, useWsChat } from "@/features/chat/useWsChat";
 import { Ico } from "@/features/map/icons";
-import { useBack, useSpeech } from "@/features/map/hooks";
+import { IN_APP, useBack, useSpeech, useSwipeClose } from "@/features/map/hooks";
 import { areaOf } from "@/features/map/look";
 import { moveReservation } from "@/lib/api/reservations";
 import type { StorefrontAgent, StorefrontBusiness } from "@/lib/api/storefront";
@@ -33,7 +33,7 @@ import { useSlots } from "@/lib/queries/storefront";
 import DayPick from "./DayPick";
 import { clockOf, dayLong, given, refusal, say, useLang, weekdayShort, type Lang } from "./lang";
 import { readMe, writeMe, type Me } from "./me";
-import { closedOn, directionsHref, located, partOf, phoneOk } from "./rules";
+import { actionBlocked, closedOn, directionsHref, located, partOf, phoneOk } from "./rules";
 import type { PageDoc, ServiceItem } from "./types";
 
 type Chat = ReturnType<typeof useWsChat>;
@@ -206,6 +206,7 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
   const dayShort = `${weekdayShort(lang, day)} ${day.getDate()}`;
   const back = useBack();
   const close = () => back(moving ? "/bookings" : `/${tenantId}`);
+  const { sheet, scrim, zone, close: slideOut } = useSwipeClose(close);
 
   const send = () => {
     if (!slot || !agent || !who) return;
@@ -247,7 +248,8 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
   const chatting = step === "chat" && !moving && !confirmed && !deposit;
   const title = confirmed ? say(lang, "yourVisit") : moving ? say(lang, "changeTimeTitle") : chatting ? b.name : given(lang, book?.label ?? "Book");
   const when = slot ? `${dayShort}, ${clockOf(new Date(slot))}` : "";
-  const sub = chatting ? [when, askPeople && peopleWords(lang, people), service].filter(Boolean).join(", ")
+  // One person is what a visit is unless said otherwise; the chat's header names more.
+  const sub = chatting ? [when, askPeople && people > 1 && peopleWords(lang, people), service].filter(Boolean).join(", ")
     : [b.name, areaOf(b.address)].filter(Boolean).join(", ");
 
   const groups = PARTS.map((p) => [p, free.filter((s) => partOf(s.time) === p)] as const).filter(([, l]) => l.length > 0);
@@ -255,8 +257,9 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
 
   return (
     <>
-      <div className="modal-scrim" onClick={close} />
-      <div className="p modal" role="dialog" aria-modal="true" aria-labelledby="book-title">
+      <div className="modal-scrim" ref={scrim} onClick={slideOut} />
+      <div className="p modal" ref={sheet} role="dialog" aria-modal="true" aria-labelledby="book-title">
+        <div className="sw-zone" {...zone}>
         <div className="grab" />
         <div className="modal-head">
           {chatting && (
@@ -265,17 +268,19 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
             </button>
           )}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 className="t-title" id="book-title">{title}</h1>
+            <h1 className={chatting ? "t-head one" : "t-title"} id="book-title">{title}</h1>
             <p className="t-sub">{sub}</p>
           </div>
-          <button className="ibtn" type="button" aria-label={say(lang, "cancel")} onClick={close}>
+          <button className="ibtn" type="button" aria-label={say(lang, "cancel")} onClick={slideOut}>
             <span className="close-dot"><Ico name="close" size={14} sw={2.8} /></span>
           </button>
+        </div>
         </div>
 
         {confirmed ? (
           <Booked b={b} slot={confirmed.slot} bookingId={confirmed.booking_id} service={service}
-            people={askPeople ? peopleWords(lang, people) : ""} answers={questions.map((q, i) => [q.label, answers[`q${i}`] ?? ""])}
+            people={askPeople && people > 1 ? peopleWords(lang, people) : ""} answers={questions.map((q, i) => [q.label, answers[`q${i}`] ?? ""])}
+            ask={page.actions.some((a) => a.type === "ask" && !actionBlocked(a, b, agents)) ? `/${tenantId}/ask` : ""}
             onDone={() => nav("/", { replace: true })} />
         ) : deposit ? (
           <div className="modal-body" style={{ padding: "4px 16px 28px", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -463,14 +468,20 @@ export default function BookSheet({ tenantId, business: b, page, agents, chat }:
   );
 }
 
-function Booked({ b, slot, bookingId, service, people, answers, onDone }: {
+function Booked({ b, slot, bookingId, service, people, answers, ask, onDone }: {
   b: StorefrontBusiness; slot: string; bookingId: string; service?: string; people: string;
-  answers: [string, string][]; onDone: () => void;
+  answers: [string, string][];
+  /** The shop's Ask chat, "" when it has none. */
+  ask: string;
+  onDone: () => void;
 }) {
   const lang = useLang();
   const when = new Date(slot);
   const cal = calendarUrl(b.name, slot, b.address);
   const given_ = answers.filter(([, v]) => v.trim());
+  // A customer who asked something in the booking's chat gets it into the
+  // shop's Ask chat, ready to send: the booking only carries it as a note.
+  const asked = given_.map(([, v]) => v.trim()).find((v) => /[?？]$/.test(v)) ?? "";
   return (
     <div className="modal-body sheet-body" style={{ padding: "12px 16px 28px", display: "flex", flexDirection: "column", gap: 20 }}>
       <div role="status" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, paddingTop: 8, textAlign: "center" }}>
@@ -493,6 +504,11 @@ function Booked({ b, slot, bookingId, service, people, answers, onDone }: {
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {located(b) && <a className="btn primary wide" href={directionsHref(b)} target="_blank" rel="noreferrer">{say(lang, "directions")}</a>}
         {cal && <a className="btn plain wide" href={cal} target="_blank" rel="noreferrer">{say(lang, "addToCalendar")}</a>}
+        {ask && (
+          <Link className="btn plain wide" to={asked ? `${ask}?q=${encodeURIComponent(asked)}` : ask} state={IN_APP}>
+            {say(lang, "askShop", { name: b.name })}
+          </Link>
+        )}
         <button type="button" onClick={onDone} style={{ minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 600, color: "var(--ink-2)" }}>
           {say(lang, "doneWord")}
         </button>

@@ -48,7 +48,7 @@ SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,40}$")
 # site serves, and a few names kept back for the service itself.
 RESERVED_SLUGS = {
     "atlas", "bookings", "business", "console", "onboard", "operator", "your-page", "privacy", "terms",
-    "v1", "assets", "sitemap", "robots", "favicon",
+    "v1", "assets", "plnt", "sitemap", "robots", "favicon",
     "demo", "admin", "api", "www", "docs", "help", "about", "login", "signup", "app",
 }
 DEFAULT_AGENT_SLUG = "booking-restaurant"

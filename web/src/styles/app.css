@@ -67,9 +67,13 @@
 /* ===== sheets over a page or the map: booking, your bookings ===== */
 .modal-scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.35); animation: p-fade 260ms ease both; }
 .modal { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 52px); bottom: 0; z-index: 21; background: var(--surface); border-radius: 34px 34px 0 0; display: flex; flex-direction: column; overflow: hidden; animation: p-sheet-up 500ms var(--ease-drawer) both; }
+/* where a finger pulls a sheet down: its grab bar and title */
+.sw-zone { flex: none; touch-action: none; }
 @keyframes p-sheet-up { from { transform: translateY(100%); } }
 .modal-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .modal-head { display: flex; align-items: flex-start; gap: 8px; padding: 4px 12px 10px 20px; }
+/* the booking chat names the shop on one line, as a chat does */
+.modal-head .t-head.one { padding-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The foot is the sheet's last row, not a layer over its body: the body
    scrolls above it and nothing hides behind it. */
 .modal-foot { flex: none; margin: 0 10px calc(env(safe-area-inset-bottom, 0px) + 10px); padding: 10px 10px 12px; border-radius: 32px; display: flex; flex-direction: column; gap: 8px; }
@@ -168,6 +172,15 @@
 .owner .tabbar { position: fixed; left: max(14px, calc(50% - 266px)); right: max(14px, calc(50% - 266px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
 .owner > .edge-bottom { position: fixed; left: 0; right: 0; z-index: 7; height: 130px; pointer-events: none; }
 .tab { text-decoration: none; }
+/* the person button: over the title row on a phone, the sidebar's foot on a laptop */
+.o-me { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 18px); right: max(16px, calc(50% - 264px)); z-index: 8; width: 44px; height: 44px; }
+.o-me .av { width: 34px; height: 34px; }
+.owner .o-head, .owner .owner-col > .n-head { padding-right: 56px; }
+.owner .o-head .seg > button { white-space: nowrap; }
+.owner .owner-col > .n-head:first-child { padding-top: 14px; padding-bottom: 14px; }
+.n-user { width: 100%; min-height: 48px; border-radius: 12px; text-align: left; transition: background-color 140ms ease; }
+@media (hover: hover) and (pointer: fine) { .n-user:hover { background: var(--fill); } }
+.acct.above { top: auto; right: auto; left: 12px; bottom: 74px; transform-origin: bottom left; }
 .o-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); z-index: 21; max-height: calc(100dvh - 56px); border-radius: 34px; display: flex; flex-direction: column; overflow: hidden; animation: p-sheet-up 500ms var(--ease-drawer) both; }
 .o-sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
 @media (min-width: 768px) {
@@ -240,3 +253,24 @@
 /* a page shown in a phone frame: room for the phone's own top bar */
 .d-preview .scroll > .p { padding-top: 34px; }
 
+
+/* ===== the poster for the counter ===== */
+.p.screen.poster { overflow-y: auto; background: var(--bg); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 20px) 16px 40px; }
+.poster-sheet { width: min(100%, 420px); flex: none; background: #FFFFFF; color: #000000; border-radius: 24px; padding: 36px 28px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; box-shadow: 0 0 0 0.5px var(--line); }
+.poster-name { font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.025em; text-wrap: balance; }
+.poster-local { font-size: 22px; line-height: 30px; font-weight: 600; }
+.poster-code { width: min(100%, 300px); height: auto; margin: 14px 0 6px; }
+.poster-say { font-size: 19px; line-height: 26px; font-weight: 500; max-width: 24ch; text-wrap: balance; }
+.poster-link { font-size: 17px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.poster-mark { margin-top: 14px; display: inline-flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 700; color: #555555; }
+.poster-close { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 10px; z-index: 2; }
+.poster-tools { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+@media print {
+  @page { size: A5 portrait; margin: 12mm; }
+  /* the page's full height rule pushed a blank second sheet out of the printer */
+  html, body, #root { height: auto; }
+  .p.screen.poster { position: static; height: auto; overflow: visible; background: #FFFFFF; padding: 0; }
+  .poster-sheet { width: 100%; box-shadow: none; border-radius: 0; padding: 0; }
+  .poster-code { width: 90mm; }
+  .poster-tools, .poster-close { display: none; }
+}

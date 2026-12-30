@@ -232,6 +232,7 @@ export const WORDS = {
   payThere: { en: "You pay there. Nothing to pay now.", hi: "भुगतान वहीं करें। अभी कुछ नहीं देना है।", mr: "पैसे तिथेच द्या. आत्ता काही भरायचे नाही." },
   alsoClosed: { en: "Also closed on {dates}.", hi: "{dates} को भी बंद।", mr: "{dates} रोजी देखील बंद." },
   askElse: { en: "Ask {name} something else", hi: "{name} से कुछ और पूछें", mr: "{name} ला आणखी काही विचारा" },
+  askShop: { en: "Ask {name} a question", hi: "{name} से कुछ पूछें", mr: "{name} ला काही विचारा" },
   answersFrom: {
     en: "Answers come from this page, or from {name} itself.",
     hi: "जवाब इसी पेज से, या खुद {name} से आते हैं।",
@@ -242,6 +243,17 @@ export const WORDS = {
   notOnPlnt: { en: "This page is not on plnt.", hi: "यह पेज plnt पर नहीं है।", mr: "हे पान plnt वर नाही." },
   toMap: { en: "See shops on the map", hi: "नक्शे पर दुकानें देखें", mr: "नकाशावर दुकाने पहा" },
   pageFailed: { en: "The page did not load.", hi: "पेज नहीं खुल पाया।", mr: "पान उघडले नाही." },
+  posterScan: {
+    en: "Scan with your phone camera to book a time or ask a question.",
+    hi: "समय बुक करने या कुछ पूछने के लिए फ़ोन के कैमरे से स्कैन करें।",
+    mr: "वेळ बुक करण्यासाठी किंवा काही विचारण्यासाठी फोनच्या कॅमेऱ्याने स्कॅन करा.",
+  },
+  posterScanAsk: {
+    en: "Scan with your phone camera to see our page and ask a question.",
+    hi: "हमारा पेज देखने और कुछ पूछने के लिए फ़ोन के कैमरे से स्कैन करें।",
+    mr: "आमचे पान पाहण्यासाठी आणि काही विचारण्यासाठी फोनच्या कॅमेऱ्याने स्कॅन करा.",
+  },
+  posterPrint: { en: "Print", hi: "प्रिंट करें", mr: "प्रिंट करा" },
   // ── booking ──
   visitWord: { en: "Visit", hi: "विज़िट", mr: "भेट" },
   doneWord: { en: "Done", hi: "हो गया", mr: "झाले" },
@@ -284,9 +296,9 @@ export const WORDS = {
     mr: "तुमचा फोन नंबर? तो फक्त {name} ला दिसेल, या भेटीबद्दल संपर्क साधण्यासाठी.",
   },
   phoneShort: {
-    en: "That number looks short. Send it with all the digits.",
-    hi: "यह नंबर अधूरा लग रहा है। पूरे अंकों के साथ भेजें।",
-    mr: "हा नंबर अपूर्ण वाटतो. सर्व अंकांसह पाठवा.",
+    en: "Check the number and send it again. After +91 it has 10 digits.",
+    hi: "नंबर जाँचकर फिर से भेजें। +91 के बाद 10 अंक होते हैं।",
+    mr: "नंबर तपासून पुन्हा पाठवा. +91 नंतर 10 अंक असतात.",
   },
   bookingForMe: { en: "Booking for {name}, {phone}.", hi: "{name}, {phone} के लिए बुकिंग।", mr: "{name}, {phone} यांच्यासाठी बुकिंग." },
   someoneElse: { en: "Someone else", hi: "किसी और के लिए", mr: "दुसऱ्या कोणासाठी" },
@@ -361,6 +373,7 @@ export const WORDS = {
   },
   cancelledToast: { en: "Cancelled. {name} is told", hi: "रद्द हो गया। {name} को बता दिया", mr: "रद्द झाले. {name} ला कळवले" },
   bookAgain: { en: "Book again", hi: "फिर बुक करें", mr: "पुन्हा बुक करा" },
+  reviewGoogle: { en: "Review on Google", hi: "Google पर रिव्यू लिखें", mr: "Google वर रिव्ह्यू लिहा" },
   bookingsCome: {
     en: "Bookings made on any plnt page come here.",
     hi: "किसी भी plnt पेज पर की गई बुकिंग यहाँ आती हैं।",

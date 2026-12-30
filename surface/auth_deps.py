@@ -163,6 +163,14 @@ def require_tenant_access(
     require_owned(tid, email)
 
 
+def runs_business(tid: str, request: Request) -> bool:
+    """Whether the caller runs this business, or every business, turning
+    nobody away: for routes open to all that show its own people more."""
+    if is_admin(request):
+        return True
+    return manages(_load_meta(tid) or {}, verify_session_cookie(request.cookies.get(SESSION_COOKIE, "")))
+
+
 def require_admin_or_merchant(
     request: Request, authorization: str = Header(default=""),
 ) -> None:

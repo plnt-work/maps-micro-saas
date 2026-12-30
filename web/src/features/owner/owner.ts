@@ -1,5 +1,6 @@
 /** What the owner's screens share: which business, the waiting questions,
  *  and the small words for people. */
+import { useEffect } from "react";
 import { useOutletContext } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
@@ -35,6 +36,17 @@ export const phoneWords = (p: string) => (/^\+91\d{10}$/.test(p) ? `+91 ${p.slic
 
 /** A laptop: the owner's screens get the sidebar and the wide layouts. */
 export const useDesk = () => useMedia("(min-width: 1024px)");
+
+/** Added to the home screen from the owner's screens, plnt opens on the
+ *  business, not the map. */
+export function useBusinessApp() {
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) return;
+    link.href = "/business.webmanifest";
+    return () => { link.href = "/manifest.webmanifest"; };
+  }, []);
+}
 
 
 /** "4 people" for a booking for more than one person; "" otherwise. */

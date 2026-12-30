@@ -137,6 +137,9 @@ def my_reservations(request: Request) -> dict[str, Any]:
                 "lat": biz.get("lat"),
                 "lng": biz.get("lng"),
                 "place_id": str(biz.get("place_id") or ""),
+                # A sample made of a real place carries that place's id, and
+                # its bookings never reach it.
+                "sample": bool(meta.get("sample")),
                 "deposit_cents": b.deposit_cents,
                 "payment_status": b.payment_status,
                 "currency": b.currency,
@@ -244,7 +247,7 @@ async def move_reservation(
     user_id, email = _caller(request)
     if not _owns(b, user_id, email):
         raise HTTPException(403, "this booking was made from another browser or account")
-    await move_to(tenant_id, b, body.slot)
+    await move_to(tenant_id, b, body.slot, owner=False)
     if body.slot != b.slot:
         who = b.customer_name or "A customer"
         feed_append(

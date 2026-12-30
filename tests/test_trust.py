@@ -215,6 +215,9 @@ def test_a_zone_and_closed_days_are_checked_when_saved(home):
     saved = save(tz="Asia/Dubai", closed_dates=["2026-12-25", "2026-01-26", "2026-12-25"]).json()
     assert saved["tz"] == "Asia/Dubai"
     assert saved["closed_dates"] == ["2026-01-26", "2026-12-25"]
+    assert save(paused_on="today").status_code == 422
+    assert save(paused_on="2026-12-30").json()["paused_on"] == "2026-12-30"
+    assert save(paused_on="").json()["paused_on"] == ""
     # A business that never chose a zone reads as India.
     _provision("t2", business={"name": "T2"})
     assert c.get("/v1/admin/tenants/t2/business", headers=ADMIN).json()["tz"] == "Asia/Kolkata"

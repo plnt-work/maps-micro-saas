@@ -596,10 +596,12 @@ def booking_phone(v: Any) -> str:
     """The phone number a customer gives with a booking, as digits (with the
     plus they typed, if any). Raises `PageError` when it is not a number a
     person could be rung on. Unlike a WhatsApp button's number it need not
-    carry a country code: a customer types theirs the way they say it."""
+    carry a country code: a customer types theirs the way they say it. Given
+    with India's code (+91 or 0091), ten digits must follow it."""
     typed = v.strip() if isinstance(v, str) else ""
     digits = re.sub(r"[\s().-]", "", typed)
-    if not re.fullmatch(r"\+?\d{8,15}", digits):
+    india = re.match(r"(\+|00)91", digits)
+    if not re.fullmatch(r"(\+|00)91\d{10}" if india else r"\+?\d{8,15}", digits):
         raise PageError("Please give a phone number the business can reach you on")
     return digits
 

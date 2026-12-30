@@ -208,7 +208,9 @@ def post_seen(tid: str, body: Seen) -> Response:
 
 
 @router.get("/{tid}/slots")
-def get_slots(tid: str, date: str, agent: str = "", service: str = "") -> dict[str, Any]:
+def get_slots(
+    tid: str, date: str, request: Request, agent: str = "", service: str = "", owner: bool = False,
+) -> dict[str, Any]:
     """One day's times for the page's booking screen, each with the places
     left in it (0: already booked, shown struck out). `agent` picks which of
     the business's booking agents; the first one when it is not named.
@@ -218,10 +220,14 @@ def get_slots(tid: str, date: str, agent: str = "", service: str = "") -> dict[s
         {"date", "agent", "slots": [{"time": ISO, "left": n}], "deposit_cents", "currency"}
 
     Times are the business's local clock times. Those that have already
-    passed by the business's own clock are left out.
+    passed by the business's own clock are left out. On a day the owner
+    stopped taking bookings, customers see none. The owner's own screens ask
+    with `owner` and still get them, for walk ins, when the caller runs the
+    business; the page itself shows them what customers see.
     """
     from services import payments
     from surface.admin import _load_meta
+    from surface.auth_deps import runs_business
     from workflows.activities import booking_slugs, day_slots
 
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
@@ -232,7 +238,7 @@ def get_slots(tid: str, date: str, agent: str = "", service: str = "") -> dict[s
     slug = agent if agent in slugs else (slugs[0] if slugs else "")
     if not slug:
         raise HTTPException(404, "this business does not take bookings here")
-    day = day_slots(tid, slug, date, service_name=" ".join(service.split())[:80])
+    day = day_slots(tid, slug, date, service_name=" ".join(service.split())[:80], owner=owner and runs_business(tid, request))
     return {
         "date": date,
         "agent": slug,

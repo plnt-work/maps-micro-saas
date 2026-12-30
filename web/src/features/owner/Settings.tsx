@@ -13,6 +13,7 @@ import { RefusedError, type Business } from "@/lib/api/admin-v2";
 import { PageApiError } from "@/lib/api/page";
 import { paymentsOn } from "@/lib/api/payments";
 import { useBusiness, usePatchBusiness, usePeople, useSetPeople, useSetPublished } from "@/lib/queries/admin";
+import { useOnboardMe } from "@/lib/queries/onboard";
 import { usePage, usePageOps } from "@/lib/queries/page";
 import type { ServiceItem } from "@/features/page/types";
 import { pageLink, pageLinkWords } from "@/lib/tenant";
@@ -32,13 +33,14 @@ export default function Settings() {
   const { tenantId, keep } = useOwner();
   const desk = useDesk();
   const biz = useBusiness(tenantId).data;
+  const email = useOnboardMe().data?.email;
   const col = { display: "flex", flexDirection: "column", gap: desk ? 20 : 12 } as const;
   return (
     <div className={desk ? "n-col" : "owner-col"}>
       <div className={desk ? "n-head" : "o-head"}>
         <div>
           <h1>Settings</h1>
-          <p className={desk ? "d-mut" : "t-sub"}>{biz?.owner_email ? `Signed in as ${biz.owner_email}` : ""}</p>
+          <p className={desk ? "d-mut" : "t-sub"}>{email ? `Signed in as ${email}` : ""}</p>
         </div>
       </div>
       {biz && (
