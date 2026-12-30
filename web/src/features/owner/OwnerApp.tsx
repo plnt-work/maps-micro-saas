@@ -18,7 +18,7 @@ import { LogoMark } from "@/components/Logo";
 import { DotButton, Ico, type IconName } from "@/features/map/icons";
 import { areaOf } from "@/features/map/look";
 
-import { initials, useChats, useDesk, type Owner } from "./owner";
+import { initials, useBusinessApp, useChats, useDesk, type Owner } from "./owner";
 
 type Tab = { to: string; label: string; icon: IconName };
 
@@ -44,6 +44,7 @@ export default function OwnerApp() {
   const [params] = useSearchParams();
   const me = useOnboardMe();
   const desk = useDesk();
+  useBusinessApp();
   const asked = params.get("tenant");
   const tenantId = asked || me.data?.tenants[0]?.tenant_id || null;
   const keep = asked ? `?tenant=${encodeURIComponent(asked)}` : "";
