@@ -253,3 +253,24 @@
 /* a page shown in a phone frame: room for the phone's own top bar */
 .d-preview .scroll > .p { padding-top: 34px; }
 
+
+/* ===== the poster for the counter ===== */
+.p.screen.poster { overflow-y: auto; background: var(--bg); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 20px) 16px 40px; }
+.poster-sheet { width: min(100%, 420px); flex: none; background: #FFFFFF; color: #000000; border-radius: 24px; padding: 36px 28px 24px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; box-shadow: 0 0 0 0.5px var(--line); }
+.poster-name { font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.025em; text-wrap: balance; }
+.poster-local { font-size: 22px; line-height: 30px; font-weight: 600; }
+.poster-code { width: min(100%, 300px); height: auto; margin: 14px 0 6px; }
+.poster-say { font-size: 19px; line-height: 26px; font-weight: 500; max-width: 24ch; text-wrap: balance; }
+.poster-link { font-size: 17px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.poster-mark { margin-top: 14px; display: inline-flex; align-items: center; gap: 5px; font-size: 15px; font-weight: 700; color: #555555; }
+.poster-close { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 10px; z-index: 2; }
+.poster-tools { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+@media print {
+  @page { size: A5 portrait; margin: 12mm; }
+  /* the page's full height rule pushed a blank second sheet out of the printer */
+  html, body, #root { height: auto; }
+  .p.screen.poster { position: static; height: auto; overflow: visible; background: #FFFFFF; padding: 0; }
+  .poster-sheet { width: 100%; box-shadow: none; border-radius: 0; padding: 0; }
+  .poster-code { width: 90mm; }
+  .poster-tools, .poster-close { display: none; }
+}

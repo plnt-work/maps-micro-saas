@@ -18,7 +18,7 @@ import { weekRows } from "@/features/page/hours";
 import { ShopBody } from "@/features/page/ShopPage";
 import { actionBlocked } from "@/features/page/rules";
 import { Ico } from "@/features/map/icons";
-import { useToast } from "@/features/map/hooks";
+import { IN_APP, useToast } from "@/features/map/hooks";
 import { shareLink } from "@/features/map/look";
 
 import GoLive from "./GoLive";
@@ -186,6 +186,7 @@ export default function PageTab() {
           <div className="n-tools">
             <Link className="d-btn" to={`/${tenantId}`}>See your page</Link>
             {b && <button className="d-btn" type="button" onClick={() => void shareLink(b.name, `${window.location.origin}/${tenantId}`).then((ok) => ok && showToast("Link copied"))}>Share your page</button>}
+            <Link className="d-btn" to={`/${tenantId}/poster`} state={IN_APP}>Poster for your counter</Link>
           </div>
         </div>
         <div className="n-grid">
@@ -244,6 +245,7 @@ export default function PageTab() {
                 Share your page
               </button>
             </div>
+            <Link className="btn plain" to={`/${tenantId}/poster`} state={IN_APP} style={{ minHeight: 44, fontSize: 15 }}>Poster for your counter</Link>
           </div>
         </div>
       )}
