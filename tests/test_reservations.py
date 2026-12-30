@@ -147,6 +147,21 @@ def test_signed_in_email_reaches_bookings_from_another_device(home):
     assert laptop.post("/v1/reservations/t1/bk5/cancel").status_code == 200
 
 
+def test_a_booking_at_a_sample_shop_says_so(home):
+    """Your bookings offered Google's review form for a sample made of a real
+    place, for a visit that place never heard of."""
+    from surface.admin import _load_meta, _save_meta
+
+    _provision("demo")
+    _save_meta("demo", {**_load_meta("demo"), "sample": True})
+    _provision("real")
+    c, uid = _browser()
+    _seed("demo", "at-demo", uid)
+    _seed("real", "at-real", uid)
+    rows = c.get("/v1/reservations").json()["reservations"]
+    assert {r["booking_id"]: r["sample"] for r in rows} == {"at-demo": True, "at-real": False}
+
+
 def test_coming_up_first_then_earlier_latest_first(home, monkeypatch):
     """Your bookings shows what is coming up, soonest first, then what is
     behind it, latest first. A booking whose time has gone by must not sit

@@ -137,6 +137,9 @@ def my_reservations(request: Request) -> dict[str, Any]:
                 "lat": biz.get("lat"),
                 "lng": biz.get("lng"),
                 "place_id": str(biz.get("place_id") or ""),
+                # A sample made of a real place carries that place's id, and
+                # its bookings never reach it.
+                "sample": bool(meta.get("sample")),
                 "deposit_cents": b.deposit_cents,
                 "payment_status": b.payment_status,
                 "currency": b.currency,
