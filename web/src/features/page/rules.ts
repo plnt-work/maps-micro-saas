@@ -62,9 +62,10 @@ export function directionsHref(b: StorefrontBusiness): string {
 }
 
 /** Google's own form for reviewing the place, for a visit that happened; ""
- *  for one still ahead, cancelled, missed, or a business not on Google. */
-export function reviewHref(r: { upcoming: boolean; status: string; place_id?: string }): string {
-  if (r.upcoming || r.status !== "confirmed" || !onGoogle(r.place_id)) return "";
+ *  for one still ahead, cancelled, missed, at a sample shop, or a business
+ *  not on Google. */
+export function reviewHref(r: { upcoming: boolean; status: string; place_id?: string; sample?: boolean }): string {
+  if (r.upcoming || r.sample || r.status !== "confirmed" || !onGoogle(r.place_id)) return "";
   return `https://search.google.com/local/writereview?placeid=${encodeURIComponent(r.place_id)}`;
 }
 

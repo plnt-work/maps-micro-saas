@@ -139,4 +139,6 @@ test("a visit that happened offers Google's review form for that place, and noth
   assert.equal(reviewHref({ ...went, status: "pending_payment" }), "");
   assert.equal(reviewHref({ ...went, place_id: "" }), "");
   assert.equal(reviewHref({ ...went, place_id: "manual:abc" }), "");
+  // A sample made of a real place has that place's id; the visit never reached it.
+  assert.equal(reviewHref({ ...went, sample: true }), "");
 });
