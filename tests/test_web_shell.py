@@ -23,6 +23,8 @@ def site(tmp_path, monkeypatch):
     (dist / "index.html").write_text(SHELL)
     (dist / "assets" / "app.js").write_text("console.log('app')")
     (dist / "favicon.svg").write_text("<svg/>")
+    (dist / "plnt").mkdir()
+    (dist / "plnt" / "side-map.svg").write_text("<svg id='map'/>")
     (tmp_path / "secret.txt").write_text("the session secret")
     monkeypatch.setenv("PLNT_CLOUD_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("PLNT_CLOUD_MEMORY_BACKEND", "stub")
@@ -94,7 +96,11 @@ def test_the_apps_own_screens_get_the_shell_as_built(site):
 def test_the_build_is_served_and_nothing_else_on_the_disk(site):
     assert site.get("/favicon.svg").text == "<svg/>"
     assert site.get("/assets/app.js").text == "console.log('app')"
-    for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/assets/../../secret.txt"):
+    # It came back as the page's HTML, and the laptop sidebar map never showed.
+    side = site.get("/plnt/side-map.svg")
+    assert side.text == "<svg id='map'/>" and side.headers["content-type"].startswith("image/svg+xml")
+    for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/..%2fsecret.txt", "/assets/../../secret.txt",
+                 "/plnt/../../secret.txt", "/plnt/%2e%2e/%2e%2e/secret.txt"):
         assert "the session secret" not in site.get(path).text, path
     # A path of the API that does not exist is not answered with a web page.
     missing = site.get("/v1/no-such-thing")
