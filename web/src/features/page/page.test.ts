@@ -126,6 +126,8 @@ test("times fall in morning, afternoon or evening at noon and five", () => {
 });
 
 test("the chat takes the phone numbers the server takes, and no others", () => {
-  for (const ok of ["+91 98765-43210", "(020) 2543 1234", "2543 1234", "9876543210", "98220 12345", "+12025550123"]) assert.equal(phoneOk(ok), true, ok);
+  for (const ok of ["+91 98765-43210", "0091 98765 43210", "(020) 2543 1234", "2543 1234", "9876543210", "98220 12345", "+12025550123"]) assert.equal(phoneOk(ok), true, ok);
   for (const no of ["", "call me", "12345", "9".repeat(16), "98765x43210", "+91"]) assert.equal(phoneOk(no), false, no);
+  // With India's code: one digit short, one too many, and the 0 of a city code kept.
+  for (const no of ["+91896434554", "+91 98765 432101", "+91 020 2543 1234", "0091 98765 4321"]) assert.equal(phoneOk(no), false, no);
 });

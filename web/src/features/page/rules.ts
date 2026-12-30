@@ -83,7 +83,9 @@ export function partOf(iso: string): "morning" | "afternoon" | "evening" {
 }
 
 /** A number a business can ring, by the server's own rule (booking_phone in
- *  tenancy/page.py): 8 to 15 digits, a leading plus allowed. */
+ *  tenancy/page.py): 8 to 15 digits, a leading plus allowed; with India's
+ *  code, ten digits after it. */
 export function phoneOk(typed: string): boolean {
-  return /^\+?\d{8,15}$/.test(typed.replace(/[\s().-]/g, ""));
+  const d = typed.replace(/[\s().-]/g, "");
+  return /^(\+|00)91/.test(d) ? /^(\+|00)91\d{10}$/.test(d) : /^\+?\d{8,15}$/.test(d);
 }
