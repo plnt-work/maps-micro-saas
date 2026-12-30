@@ -12,7 +12,7 @@
  * here, under the shop's name (asked every few seconds while the chat is open).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { format } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
 
@@ -63,7 +63,10 @@ export default function AskChat({ tenantId, business: b, page, agents, chat, faq
   const slots = useSlots(tenantId, agents.find((a) => a.books)?.slug, today);
   const freeToday = (slots.data?.slots ?? []).filter((s) => s.left > 0).map((s) => s.time).slice(0, 3);
 
-  const [draft, setDraft] = useState("");
+  // ?q= is a question the customer already typed, while booking: it waits in
+  // the bar for them to send.
+  const [params] = useSearchParams();
+  const [draft, setDraft] = useState(() => params.get("q") ?? "");
   const [used, setUsed] = useState<Set<string>>(new Set());
   const [local, setLocal] = useState<Line[]>([]);
   const [spoken, setSpoken] = useState<Set<string>>(new Set());
