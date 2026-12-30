@@ -26,7 +26,7 @@ import LiveMap, { type Cover, type MapPin } from "./LiveMap";
 import Account from "./Account";
 import PlaceCard from "./PlaceCard";
 import { DotButton, Ico } from "./icons";
-import { IN_APP, useBack, useSpeech, useToast, useViewH, useWide } from "./hooks";
+import { IN_APP, project, useBack, useSpeech, useSpeed, useToast, useViewH, useWide } from "./hooks";
 import {
   KIND_CHIPS, areaOf, farWords, firstFree, kindWords, lookOf, metres, noteRecent, pinFree,
   recentPlaces, rowFree, savedPlaces, type PlaceRef, type Spot,
@@ -179,13 +179,16 @@ export default function Home() {
   }, [sel, slug]);
 
   const start = useRef<{ y: number; h: number } | null>(null);
+  const speed = useSpeed();
   const onDown = (e: React.PointerEvent) => {
     if (wide) return;
     start.current = { y: e.clientY, h: sheetH };
+    speed.reset();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onMove = (e: React.PointerEvent) => {
     if (!start.current) return;
+    speed.add(e.clientY);
     const h = start.current.h + (start.current.y - e.clientY);
     setDrag(Math.max(80, Math.min(heights.full, h)));
   };
@@ -196,17 +199,20 @@ export default function Home() {
       setDrag(null);
       return;
     }
+    // Where the sheet would come to rest if the finger's speed carried it
+    // on: a quick flick decides as much as a long pull.
+    const end = drag - project(speed.get());
     if (Math.abs(drag - s.h) < 6) {
       // A tap on the handle: open the list wider, or close it back down.
       if (!picked && !slug) setDetent(detent === "full" ? "half" : "full");
     } else if (slug) {
-      if (drag < s.h * 0.8) closePage();
+      if (end < s.h * 0.8) closePage();
     } else if (picked) {
       // Up opens the shop's whole page; down puts the card away.
-      if (drag > s.h + 60) nav(`/${picked.tenant_id}`, { state: IN_APP });
-      else if (drag < s.h * 0.7) pick(null);
+      if (end > s.h + 60) nav(`/${picked.tenant_id}`, { state: IN_APP });
+      else if (end < s.h * 0.7) pick(null);
     } else {
-      const near = (Object.keys(heights) as Detent[]).reduce((a, b) => (Math.abs(heights[b] - drag) < Math.abs(heights[a] - drag) ? b : a));
+      const near = (Object.keys(heights) as Detent[]).reduce((a, b) => (Math.abs(heights[b] - end) < Math.abs(heights[a] - end) ? b : a));
       setDetent(near);
     }
     setDrag(null);
